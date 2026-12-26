@@ -46,6 +46,10 @@ $env:BLS_OFFICIAL_ELSARTICLE_TEMPLATE = 'C:\path\to\elsarticle-template-num.tex'
 npm run test:integration
 ```
 
+The complete synthetic research-workspace integration suite (v0.2.0) can be selected with BLS_RESEARCH_ONLY=1 and BLS_TEST_VSIX. It tests the real isolated extension host, including sentence reuse, selected-only translation, explicit rich edits, cache import/export, offline mode, project navigation and local-loopback usage statistics. The native history-confirmation modal remains an opt-in manual-oriented check; do not treat it as covered by the default suite.
+
+To include the opt-in installed-browser PDF smoke test in the core suite, set STUDIO_PDF_SMOKE=1 before running npm test. The test requires a supported local browser and produces only synthetic documents.
+
 ## Public documentation screenshots
 
-After importing the pinned baseline and installing Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures. The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.
+After importing the pinned baseline and installing Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures (editor, visuals, API settings, side-by-side research workspace and stacked research tools). The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.

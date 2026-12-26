@@ -1,33 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1150 420" width="1150" height="420" role="img" aria-labelledby="title desc">
-<title id="title">双向编辑安全流程</title><desc id="desc">Forward translation checks permanent local memory before an optional model request. Chinese prose revisions and explicit atom editing are validated separately and merged only after confirmation.</desc>
-<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#466a99"/></marker><marker id="green" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 Z" fill="#428064"/></marker></defs>
-<rect width="1150" height="420" rx="15" fill="#f6f9fd"/>
-<g font-family="Inter, Segoe UI, Noto Sans CJK SC, Microsoft YaHei, Arial, sans-serif">
- <text x="38" y="41" font-size="21" font-weight="700" fill="#223c5b">双向编辑，不重写整份论文</text>
- <text x="38" y="65" font-size="13" fill="#587087">英文源文件唯一权威 · 翻译与显式数据修改分离 · 确认后最小写回</text>
- <text x="38" y="100" font-size="13" font-weight="700" fill="#315e9c">ENGLISH → CHINESE</text>
- <g fill="#fff" stroke="#b9cbe2" stroke-width="1.2">
-  <rect x="38" y="111" width="170" height="77" rx="8"/><rect x="245" y="111" width="196" height="77" rx="8"/><rect x="481" y="111" width="201" height="77" rx="8"/><rect x="724" y="111" width="175" height="77" rx="8"/><rect x="941" y="111" width="171" height="77" rx="8"/>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="940" viewBox="0 0 1440 940" role="img" aria-labelledby="workflow-title workflow-desc">
+<title id="workflow-title">Bilingual LaTeX Studio 0.2.0 双向编辑流程</title><desc id="workflow-desc">English TeX translation uses local paragraph and sentence memory, with model API only for missing translation. Chinese edits produce local validated patches, author-reviewed diffs, and explicit confirmation before writeback. Structural validation is not semantic correctness.</desc>
+<defs>
+ <linearGradient id="wf-line" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#2456c5"/><stop offset=".67" stop-color="#009c93"/><stop offset="1" stop-color="#f0a73c"/></linearGradient>
+ <marker id="wf-blue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9Z" fill="#356ba9"/></marker>
+ <marker id="wf-teal" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9Z" fill="#07877b"/></marker>
+ <marker id="wf-gold" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9Z" fill="#b77a22"/></marker>
+</defs>
+<rect width="1440" height="940" fill="#f9fbfc" rx="16"/><rect width="1440" height="8" fill="url(#wf-line)"/>
+<g font-family="Segoe UI, Microsoft YaHei, Noto Sans CJK SC, Arial, sans-serif" fill="#172f4a">
+ <svg x="46" y="22" width="84" height="84" viewBox="0 0 256 256" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true">
+
+
+  <defs>
+    <linearGradient id="blue" x1=".2" y1="0" x2=".65" y2="1">
+      <stop stop-color="#408fff"/>
+      <stop offset=".5" stop-color="#2357d5"/>
+      <stop offset="1" stop-color="#142c82"/>
+    </linearGradient>
+    <linearGradient id="teal" x1=".8" y1="0" x2=".25" y2="1">
+      <stop stop-color="#19d4ad"/>
+      <stop offset=".5" stop-color="#00aa9f"/>
+      <stop offset="1" stop-color="#00778b"/>
+    </linearGradient>
+    <linearGradient id="spine" gradientUnits="userSpaceOnUse" x1="80" y1="0" x2="176" y2="0">
+      <stop stop-color="#091a56" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#091a56" stop-opacity=".24"/>
+      <stop offset=".5" stop-color="#003052" stop-opacity=".33"/>
+      <stop offset="1" stop-color="#003052" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffca4c"/>
+      <stop offset="1" stop-color="#ff782d"/>
+    </linearGradient>
+    <path id="page" d="M9 48Q9 25 29 23C65 20 101 29 128 48V129L85 195Q63 187 27 187Q9 187 9 169Z"/>
+  </defs>
+  <use xlink:href="#page" fill="url(#blue)"/>
+  <use xlink:href="#page" transform="translate(256 0) scale(-1 1)" fill="url(#teal)"/>
+  <path fill="url(#spine)" d="M29 23C65 20 101 29 128 48C155 29 191 20 227 23V187Q193 187 171 195L128 129L85 195Q63 187 29 187Z"/>
+  <g fill="#fff" fill-rule="evenodd">
+    <path transform="translate(66 103) scale(1.02)" d="M-43 40V33L-34 31L-6 -41H6L35 31L43 33V40H3V33L14 31L8 15H-18L-24 31L-13 33V40ZM-15 6H5L-5 -21Z"/>
+    <path transform="translate(190 106) scale(1.04)" d="M-7 -43H7V-28H39V22H26V17H7V43H-7V17H-26V22H-39V-28H-7ZM-26 -16V5H-7V-16ZM7 -16V5H26V-16Z"/>
+  </g>
+  <g transform="translate(128 143)">
+    <path fill="url(#gold)" d="M0 0L36 54L4 96V63.165A10 10 0 1 0 -4 63.165V96L-36 54Z"/>
+    <path fill="#fff586" fill-opacity=".33" d="M0 0L-36 54H-10A10 10 0 0 1 0 44Z"/>
+    <path fill="#ff641e" fill-opacity=".33" d="M0 0L36 54H10A10 10 0 0 0 0 44Z"/>
+  </g>
+</svg>
+ <text x="150" y="63" font-size="37" font-weight="750">一份英文源稿，两种可编辑视角</text>
+ <text x="150" y="98" font-size="23" fill="#4b667e">One English source of truth · Two editing views · Review before writeback</text>
+ <!-- top track -->
+ <rect x="44" y="133" width="1352" height="340" rx="12" fill="#f3f7fb" stroke="#cbd9e8"/>
+ <rect x="44" y="133" width="8" height="340" fill="#2456a1"/>
+ <text x="72" y="175" font-size="24" font-weight="700" fill="#2456a1">01  ENGLISH → CHINESE</text><text x="1370" y="175" font-size="20" text-anchor="end" fill="#4a6886">增量翻译 / Incremental translation</text>
+ <g>
+  <rect x="75" y="211" width="245" height="128" rx="8" fill="#fff" stroke="#9dbbdd" stroke-width="2"/>
+  <text x="197.5" y="249" text-anchor="middle" font-size="25" font-weight="700">英文 .tex</text><text x="197.5" y="277" text-anchor="middle" font-size="19" fill="#526d85">English source</text><text x="197.5" y="313" text-anchor="middle" font-size="20" fill="#2456a1">源码映射 · 受保护项</text>
+  <rect x="377" y="211" width="298" height="128" rx="8" fill="#fff" stroke="#9dbbdd" stroke-width="2"/>
+  <text x="526" y="242" text-anchor="middle" font-size="25" font-weight="700">本地翻译记忆</text><text x="526" y="268" text-anchor="middle" font-size="19" fill="#526d85">Local translation memory</text><text x="526" y="299" text-anchor="middle" font-size="20" fill="#2456a1">段落 + 句子</text><text x="526" y="322" text-anchor="middle" font-size="18" fill="#2456a1">Paragraph + sentence</text>
+  <rect x="1100" y="211" width="265" height="128" rx="8" fill="#fff" stroke="#83bdb4" stroke-width="2"/>
+  <text x="1232.5" y="250" text-anchor="middle" font-size="25" font-weight="700">可编辑中文</text><text x="1232.5" y="280" text-anchor="middle" font-size="20" fill="#526d85">Editable Chinese</text><text x="1232.5" y="313" text-anchor="middle" font-size="19" fill="#007b72">正文 · 公式 · 数据 · 图表</text>
+  <path d="M320 275H375" stroke="#356ba9" stroke-width="3" fill="none" marker-end="url(#wf-blue)"/>
+  <path d="M675 249H1097" stroke="#07877b" stroke-width="4" fill="none" marker-end="url(#wf-teal)"/>
+  <rect x="750" y="219" width="277" height="51" rx="6" fill="#dff1ec" stroke="#b3d9cf"/><text x="888.5" y="250" font-size="21" font-weight="700" text-anchor="middle" fill="#006b64">缓存命中 / Hit · 0 API</text>
+  <rect x="778" y="332" width="228" height="96" rx="8" fill="#fff5e4" stroke="#ddb779" stroke-width="2"/>
+  <text x="892" y="366" text-anchor="middle" font-size="22" font-weight="700" fill="#88551a">模型 API</text><text x="892" y="398" text-anchor="middle" font-size="19" fill="#88551a">已配置 / Configured</text>
+  <path d="M675 301H724V380H775" stroke="#b77a22" stroke-width="3" fill="none" marker-end="url(#wf-gold)"/><path d="M1006 380H1057V302H1097" stroke="#b77a22" stroke-width="3" fill="none" marker-end="url(#wf-gold)"/>
+  <text x="739" y="443" text-anchor="end" font-size="19" fill="#88551a">仅未命中翻译 / Misses only</text>
  </g>
- <g fill="#243f61" font-size="16" font-weight="650" text-anchor="middle">
-  <text x="123" y="139">英文 .tex</text><text x="343" y="139">精确源码映射</text><text x="581" y="139">永久翻译记忆</text><text x="811" y="139">模型 API</text><text x="1026" y="139">中文镜像</text>
- </g>
- <g fill="#607389" font-size="12.5" text-anchor="middle">
-  <text x="123" y="160">保存触发同步</text><text x="343" y="160">保护数学、数值、引用</text><text x="581" y="160">内容键 + 请求去重</text><text x="811" y="160">仅未命中段落</text><text x="1026" y="160">正文 + 公式 + 图表</text>
- </g>
- <g stroke="#466a99" stroke-width="2" fill="none" marker-end="url(#arrow)"><path d="M208 150 H241"/><path d="M441 150 H477"/><path d="M682 150 H720"/><path d="M899 150 H937"/></g>
- <path d="M581 188 V211 H1026 V191" stroke="#428064" stroke-width="2" stroke-dasharray="5 4" fill="none" marker-end="url(#green)"/>
- <rect x="695" y="201" width="146" height="21" rx="4" fill="#e7f3ec"/><text x="768" y="216" font-size="12" font-weight="600" text-anchor="middle" fill="#316747">缓存命中 · 0 请求</text>
- <text x="38" y="253" font-size="13" font-weight="700" fill="#315e9c">CHINESE → ENGLISH</text>
- <g fill="#fff" stroke="#b9cbe2" stroke-width="1.2">
-  <rect x="38" y="268" width="170" height="105" rx="8"/><rect x="247" y="268" width="211" height="46" rx="7"/><rect x="247" y="327" width="211" height="46" rx="7"/><rect x="509" y="268" width="233" height="105" rx="8"/><rect x="784" y="268" width="151" height="105" rx="8"/><rect x="975" y="268" width="137" height="105" rx="8"/>
- </g>
- <g text-anchor="middle" fill="#243f61" font-size="15" font-weight="650">
-  <text x="123" y="301">同段编辑</text><text x="123" y="327" font-size="12" font-weight="400">连续中文 + 原位公式</text><text x="123" y="349" font-size="12" font-weight="400">草稿本地保存</text><text x="352" y="288">中文语义修改</text><text x="352" y="305" font-size="11" font-weight="400">模型只建议普通英文槽</text><text x="352" y="347">显式数值 / 公式修改</text><text x="352" y="364" font-size="11" font-weight="400">确定性本地编辑 · 0 API</text>
-  <text x="625" y="301">合并并严格验证</text><text x="625" y="326" font-size="12" font-weight="400">版本、范围、锁、结构、冲突</text><text x="625" y="349" font-size="12" font-weight="400">不合规则拒绝，保留草稿</text><text x="860" y="302">检查 Diff</text><text x="860" y="326" font-size="12" font-weight="400">用户确认</text><text x="860" y="349" font-size="12" font-weight="400">必要时人工核对</text><text x="1044" y="302">英文缓冲区</text><text x="1044" y="326" font-size="12" font-weight="400">最小补丁</text><text x="1044" y="349" font-size="12" font-weight="400">Undo · Ctrl+S</text>
- </g>
- <g stroke="#466a99" stroke-width="2" fill="none" marker-end="url(#arrow)"><path d="M208 302 H228 V291 H243"/><path d="M458 291 H486 V307 H505"/><path d="M742 320 H780"/><path d="M935 320 H971"/></g>
- <g stroke="#428064" stroke-width="2" fill="none" marker-end="url(#green)"><path d="M208 340 H228 V350 H243"/><path d="M458 350 H486 V334 H505"/></g>
- <text x="38" y="402" font-size="12" fill="#607389">说明：图示为机制示意，所有示例内容均为合成数据；语义正确性仍需作者审阅。</text>
+ <!-- bottom track -->
+ <rect x="44" y="493" width="1352" height="353" rx="12" fill="#f0f8f6" stroke="#c1ddd6"/><rect x="44" y="493" width="8" height="353" fill="#07877b"/>
+ <text x="72" y="535" font-size="24" font-weight="700" fill="#00796f">02  CHINESE → ENGLISH</text><text x="1370" y="535" font-size="20" text-anchor="end" fill="#416f68">显式改动 / Explicit edits</text>
+ <rect x="75" y="580" width="245" height="170" rx="8" fill="#fff" stroke="#8dbeb7" stroke-width="2"/>
+ <text x="197.5" y="619" text-anchor="middle" font-size="25" font-weight="700">中文编辑</text><text x="197.5" y="649" text-anchor="middle" font-size="20" fill="#526d85">Editable Chinese</text>
+ <text x="197.5" y="686" text-anchor="middle" font-size="20" fill="#00796f">数值 / 公式：本地*</text><text x="197.5" y="716" text-anchor="middle" font-size="20" fill="#8a5b16">语义改写：AI 建议</text>
+ <rect x="378" y="580" width="300" height="170" rx="8" fill="#fff" stroke="#8dbeb7" stroke-width="2"/>
+ <text x="528" y="619" text-anchor="middle" font-size="25" font-weight="700">本地补丁验证</text><text x="528" y="649" text-anchor="middle" font-size="20" fill="#526d85">Local patch validation</text>
+ <text x="528" y="685" text-anchor="middle" font-size="20" fill="#00796f">版本 · 范围 · 结构 · 冲突</text><text x="528" y="716" text-anchor="middle" font-size="19" fill="#526d85">不合规拒绝，保留草稿</text>
+ <rect x="735" y="580" width="275" height="170" rx="8" fill="#fff8ed" stroke="#ddb779" stroke-width="2"/>
+ <text x="872.5" y="619" text-anchor="middle" font-size="25" font-weight="700" fill="#805218">Diff · 人工确认</text><text x="872.5" y="649" text-anchor="middle" font-size="20" fill="#88551a">Review &amp; confirm</text>
+ <text x="872.5" y="685" text-anchor="middle" font-size="20" fill="#88551a">− 64 MiB  + 80 MiB（示例）</text><text x="872.5" y="716" text-anchor="middle" font-size="19" fill="#88551a">作者核对后才写回</text>
+ <rect x="1067" y="580" width="298" height="170" rx="8" fill="#fff" stroke="#9dbbdd" stroke-width="2"/>
+ <text x="1216" y="619" text-anchor="middle" font-size="25" font-weight="700">英文源缓冲区</text><text x="1216" y="649" text-anchor="middle" font-size="20" fill="#526d85">English source buffer</text>
+ <text x="1216" y="685" text-anchor="middle" font-size="20" fill="#2456a1">最小写回 · 撤销</text><text x="1216" y="716" text-anchor="middle" font-size="19" fill="#526d85">保存由用户控制</text>
+ <path d="M320 665H375M678 665H732" stroke="#07877b" stroke-width="3.5" fill="none" marker-end="url(#wf-teal)"/><path d="M1010 665H1064" stroke="#b77a22" stroke-width="3.5" fill="none" marker-end="url(#wf-gold)"/>
+ <rect x="75" y="775" width="1290" height="45" rx="5" fill="#dff1ec"/>
+ <text x="94" y="804" font-size="20" font-weight="650" fill="#006b64">离线可读缓存与本地显式编辑 / Cached reading and eligible local edits work offline.</text>
+ <text x="44" y="881" font-size="20" font-weight="650" fill="#4a5e71">局部结构验证 ≠ 语义正确性。作者仍需核对；*仅支持范围内的本地编辑。</text>
+ <text x="44" y="911" font-size="18" fill="#526d85">Validation is structural, not semantic. Author review remains required; local edits are limited to supported cases.</text>
 </g>
 </svg>

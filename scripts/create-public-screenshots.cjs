@@ -1,4 +1,4 @@
-/* Reproduce public README screenshots from synthetic data only.
+/* Reproduce v0.2.0 public README screenshots from synthetic data only.
  * Uses the actual packaged Webview HTML/CSS/JS and local MathJax assets, with
  * a mocked VS Code message bridge. No extension host, API or private files.
  * Set BLS_PLAYWRIGHT_PATH / BLS_CHROMIUM_PATH if Playwright/Chromium are not on PATH.
@@ -45,11 +45,18 @@ const server=http.createServer((req,res)=>{
   return res.end(req.url==='/studio'?uiHtml('webview.ts','getStudioHtml',origin):uiHtml('settingsWebview.ts','getSettingsHtml',origin));
  }
  if(req.url==='/synthetic-chart.svg'){res.setHeader('Content-Type','image/svg+xml');return res.end(chartSvg);}
- const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');
- if(!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/')){res.statusCode=404;return res.end();}
- const target=path.resolve(ROOT,rel);
- if(!target.startsWith(ROOT+path.sep)||!fs.existsSync(target)||!fs.statSync(target).isFile()){res.statusCode=404;return res.end();}
- res.setHeader('Content-Type',target.endsWith('.js')?'text/javascript':target.endsWith('.css')?'text/css':'application/octet-stream');
+ let target;
+ try{
+  const rel=decodeURIComponent(String(req.url||'').split('?')[0]).replace(/^\//,'');
+  const prefix=rel.startsWith('media/')?'media':rel.startsWith('legacy/media/vendor/')?'legacy/media/vendor':undefined;
+  if(!prefix||/[\\\u0000-\u001f\u007f]/u.test(rel)||rel.split('/').some(part=>part==='..'||part==='.'))throw Error('Invalid asset path');
+  const expected=path.resolve(fs.realpathSync(ROOT),prefix),allowed=fs.realpathSync(path.join(ROOT,prefix));
+  if(path.relative(expected,allowed)!=='')throw Error('Unexpected asset root');
+  target=fs.realpathSync(path.resolve(ROOT,rel));
+  const relative=path.relative(allowed,target);
+  if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative)||!fs.statSync(target).isFile())throw Error('Outside allowed assets');
+ }catch{res.statusCode=404;return res.end();}
+ res.setHeader('Content-Type',target.endsWith('.js')?'text/javascript':target.endsWith('.css')?'text/css':target.endsWith('.png')?'image/png':'application/octet-stream');
  fs.createReadStream(target).pipe(res);
 });
 function block(id,kind,source,chinese,extra={}){
@@ -57,7 +64,7 @@ function block(id,kind,source,chinese,extra={}){
 }
 function metadata(id,kind,text){return block(id,kind,text,text,{editable:false,status:'readonly',presentation:{role:kind,text}});}
 function snapshot(blocks){
- return {type:'snapshot',documentUri:'file:///demo/synthetic-demo.tex',documentHash:'synthetic-document-v1',version:1,blocks,mode:'confirm',providerMode:'mock',dirty:false,translationProgress:{configured:30,effective:30,active:0,queued:0}};
+ return {type:'snapshot',documentUri:'file:///demo/synthetic-demo.tex',documentHash:'synthetic-document-v1',version:1,blocks,mode:'confirm',providerMode:'mock',dirty:false,research:{offline:false,annotations:[],glossary:{'batch size':'批次大小','cache budget':'缓存预算'},projectContinuous:false},projectFiles:[{uri:'file:///demo/synthetic-demo.tex',label:'synthetic-demo.tex'}],translationProgress:{configured:30,effective:30,active:0,queued:0}};
 }
 const mathAtom=(id,raw)=>({id,kind:'math',text:'$'+raw+'$',displayText:'$'+raw+'$'});
 const mathTarget=(id,raw)=>({id,kind:'formula',tex:raw,displayTex:raw});
@@ -87,17 +94,21 @@ const table=block('table','table','Synthetic table','',{editable:false,status:'r
 async function send(page,message){await page.evaluate(m=>window.dispatchEvent(new MessageEvent('message',{data:m})),message);}
 async function main(){
  fs.mkdirSync(OUT,{recursive:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ for(const attempted of ['/media/%2e%2e/README.md','/media/%5c..%5cREADME.md','/media/%zz','/legacy/media/vendor/%2e%2e/README.md']){
+  const status=await new Promise((resolve,reject)=>http.get(origin,{path:attempted},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));}).on('error',reject));
+  assert.equal(status,404,'asset server must reject traversal or malformed encoding');
+ }
  const browser=await pw.chromium.launch({headless:true,...(executablePath?{executablePath}:{}),args:['--no-sandbox']});
  const outside=[];
  async function open(route,viewport={width:1120,height:900}){
   const page=await browser.newPage({viewport,deviceScaleFactor:1.5,colorScheme:'light'});
   await page.addInitScript(()=>{window.demoMessages=[];let state={};window.acquireVsCodeApi=()=>({postMessage:m=>window.demoMessages.push(m),getState:()=>state,setState:v=>{state=v;}});});
-  await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});
+  await page.route('**/*',r=>{try{if(new URL(r.request().url()).origin===origin)return r.continue();}catch{}outside.push(r.request().url());return r.abort();});
   await page.goto(origin+route);
   return page;
  }
  try{
-  const editor=await open('/studio',{width:1120,height:730});
+  const editor=await open('/studio',{width:1120,height:840});
   await send(editor,snapshot([paperTitle,author,affiliation,abstract,heading,paragraph,nextStep,illustrationNote]));
   await editor.waitForFunction(()=>document.querySelectorAll('#blocks .math[data-math-rendered="true"]').length===2);
   await editor.locator('[data-block-id="para"] .zh-text').hover();
@@ -111,7 +122,7 @@ async function main(){
   assert.equal(await editor.locator('.segment-editor textarea').count(),0);
   assert.equal(await editor.evaluate(()=>window.demoMessages.filter(m=>m.type==='edit'||m.type==='formulaEdit').length),0);
   await editor.mouse.move(1085,20);
-  await editor.screenshot({path:path.join(OUT,'editor-demo.png'),animations:'disabled',clip:{x:0,y:0,width:1120,height:675}});
+  await editor.screenshot({path:path.join(OUT,'editor-demo.png'),animations:'disabled',clip:{x:0,y:0,width:1120,height:775}});
   await editor.close();
 
   const visual=await open('/studio',{width:1120,height:960});
@@ -123,6 +134,29 @@ async function main(){
   await visual.screenshot({path:path.join(OUT,'visual-demo.png'),animations:'disabled',clip:{x:0,y:0,width:1120,height:Math.min(960,paperBottom)}});
   await visual.close();
 
+
+  // Real workspace UI, same synthetic data and isolated message bridge.
+  const workspace=await open('/studio',{width:1440,height:900});
+  const intro=block('intro','heading','Introduction','研究背景',{presentation:{role:'heading',headingLevel:1}});
+  const background=block('background','paragraph','A scheduler balances request latency against a finite cache budget. This illustrative example shows how a bilingual manuscript can retain its mathematical notation.','调度器需要在有限的缓存预算下平衡请求时延。本示例展示双语论文如何保留原有数学记号。');
+  const conclusion=block('conclusion','heading','Discussion','讨论',{presentation:{role:'heading',headingLevel:1}});
+  await send(workspace,snapshot([paperTitle,author,affiliation,intro,background,heading,paragraph,nextStep,results,illustrationNote,conclusion]));
+  await workspace.locator('#reading-layout').selectOption('side');
+  await workspace.locator('#open-outline').click();
+  await workspace.waitForFunction(()=>document.querySelectorAll('.english-reading').length>2 && document.querySelectorAll('#blocks .math[data-math-rendered="true"] svg').length>=2);
+  assert.equal(await workspace.locator('#research-sidebar').isVisible(),true);
+  assert.equal(await workspace.locator('[data-block-id="para"] .english-reading').isVisible(),true);
+  await workspace.mouse.move(1420,20);
+  await workspace.screenshot({path:path.join(OUT,'research-demo.png'),animations:'disabled',clip:{x:0,y:0,width:1440,height:825}});
+  await workspace.setViewportSize({width:1440,height:1080});
+  await workspace.locator('#reading-layout').selectOption('stack');
+  await workspace.locator('#open-research-tools').click();
+  await workspace.locator('[data-block-id="background"] .zh-text').click();
+  assert.equal(await workspace.locator('#glossary-list').isVisible(),true);
+  await workspace.mouse.move(1420,20);
+  await workspace.screenshot({path:path.join(OUT,'research-tools.png'),animations:'disabled'});
+  await workspace.close();
+
   const settings=await open('/settings',{width:1120,height:960});
   await send(settings,{type:'settingsSnapshot',mode:'openai',baseUrl:'https://api.example.invalid/v1',model:'demo-model',timeoutMs:60000,translationConcurrency:30,hasKey:false,consent:false});
   await settings.waitForFunction(()=>document.querySelector('#base-url').value==='https://api.example.invalid/v1');
@@ -133,7 +167,7 @@ async function main(){
   await settings.screenshot({path:path.join(OUT,'api-settings.png'),animations:'disabled',fullPage:true});
   await settings.close();
   assert.deepEqual(outside,[],'Public screenshots must not request network resources');
-  console.log('Created three screenshots in public-assets (synthetic fixtures only; no outbound requests).');
+  console.log('Created five screenshots in public-assets (synthetic fixtures only; no outbound requests).');
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});
