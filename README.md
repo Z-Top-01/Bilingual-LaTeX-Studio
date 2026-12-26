@@ -2,13 +2,15 @@
   <img src="public-assets/banner.png" alt="Bilingual LaTeX Studio — 双语科研写作工作台" width="100%" />
 </p>
 
+<p align="center"><img src="public-assets/logo.png" alt="Bilingual LaTeX Studio logo" width="110" /></p>
+
 <p align="center">
   <strong>为英文科研论文作者设计的 VS Code 双语写作工作台</strong><br />
   直接阅读中文、在原位修改公式与实验数据，再将经过确认的改动精确写回英文 LaTeX。
 </p>
 
 <p align="center">
-  <img alt="Version 0.1.14" src="https://img.shields.io/badge/version-0.1.14-315e9c?style=flat-square" />
+  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-315e9c?style=flat-square" />
   <img alt="VS Code Extension" src="https://img.shields.io/badge/VS%20Code-extension-007ACC?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-source-3178C6?style=flat-square" />
   <img alt="MIT source license" src="https://img.shields.io/badge/Studio%20source-MIT-438263?style=flat-square" />
@@ -34,6 +36,26 @@
 | **并发增量翻译** | 默认 30 路可调并发；保存英文后仅处理变化的内容，支持暂停和选区重译 |
 | **论文图表自然呈现** | 本地图像、常用表格、数学公式和部分算法环境；图表本体不计入翻译请求 |
 | **安全双向同步** | 保护源码结构、版本和冲突校验、Diff、确认、原生 Undo，以及可恢复草稿 |
+
+## 🧭 0.2.0 科研工作区
+
+中文镜像顶部新增「阅读布局」和工具侧栏，保留原有 A/中入口与同一扩展身份，旧版翻译记忆和草稿继续使用。
+
+| 场景 | 使用方式 |
+|---|---|
+| 阅读与检索 | 纯中文、左右对照、上下对照；双语搜索、章节/图表导航、折叠与可见段落优先 |
+| 多文件论文 | 打开主文件的论文工程，再选择连续阅读；静态 input/include/subfile 按引用位置展开。其它文件可只读浏览与精准定位，切换对应文件后安全编辑 |
+| 版本比较 | 工具栏选择旧版主 .tex；只读对比新增、删除和唯一可配对的修改，重复或移动块保守列为增删 |
+| 批注与术语 | 在工具侧栏保存私人批注、项目级术语；不写入 .tex，不因术语变化自动重翻既有译文 |
+| 学术润色与一致性 | 对选中段落请求英文润色建议，仍须核对 Diff；静态检查同名指标、单位、统计范围和 LaTeX 结构 |
+| 公式/文献定位 | 查找本地明确引用键及其标签、BibTeX 记录或可识别数学符号出现位置；不虚构引用或公式定义 |
+| 冲突与恢复 | 非重叠且可验证的三方正文合并提供独立确认；重叠、结构歧义或过时基准仍保护草稿。修订历史可在精确匹配修订后文档时定向还原 |
+| 英文结构富编辑 | 已验证普通段落可显式增删移公式、数据、引用；本地检查并确认整段局部补丁。含未知宏、标签或注释的复杂段落仍使用原生定位 |
+| 离线及备份 | Studio 的离线模式只读取可验证的本地译文，未命中不发 API 请求（独立旧版 Legacy 预览仍使用自己的设置）；备份由用户选定本地 JSON 导出，导入合并、不覆盖已有记录 |
+| 用量统计 | 显示实际 HTTP 尝试、成功/失败/取消、缓存命中及服务商明确返回的 Token，用量缺失时不估算金额 |
+| 对照导出 | 生成自包含 HTML 或使用本机受支持浏览器生成 PDF；保留已验证表格和有限安全栅格图像，复杂公式/图表以转义的 LaTeX 源码为准；不执行 TeX 或加载远程资源 |
+
+当输入段落能安全划分为独立句子时，新版使用一次结构化句子批量请求，保存独立对齐结果。后续仅提交缺失的新句，原有段落记录仍优先使用。旧译文不会被启发式拆分；上下文依赖或无法对齐的段落仍按整段处理，显式整段重译会绕过句子缓存。大论文按可见章节派发缺失译文，滚动或保存修改优先，不因打开整个工程立即消耗所有 API 额度。
 
 ## 🖼️ 双语编辑
 
@@ -115,13 +137,13 @@ npm run package
 在 VS Code 命令面板执行 **Extensions: Install from VSIX...**，选择本地生成的：
 
 ```text
-releases/bilingual-latex-studio-0.1.14.vsix
+releases/bilingual-latex-studio-0.2.0.vsix
 ```
 
 也可在终端执行：
 
 ```bash
-code --install-extension releases/bilingual-latex-studio-0.1.14.vsix
+code --install-extension releases/bilingual-latex-studio-0.2.0.vsix
 ```
 
 打开 `examples/bilingual-demo.tex` 或 `examples/visual-demo/visual-demo.tex`，点击编辑器右上角 **A/中**。默认 Mock 模式无需网络或 API Key，可先验证界面和安全编辑流程。Mock 输出是演示译文，不是真实模型翻译。
@@ -171,7 +193,7 @@ code --install-extension releases/bilingual-latex-studio-0.1.14.vsix
 
 - **不是任意 LaTeX 编译器。** 自定义宏、复杂无障碍数学包装、TikZ 等无法安全解释或修改的内容会降级显示或定位英文源文；不会自动执行陌生 TeX 代码。复杂独立公式的精确源码编辑需要作者亲自处理。
 - **不是自动科研审稿系统。** 模型可能误译或改变语义；结构保护不能证明科学论断正确，请检查 Diff，尤其数值、比较方向和结果描述。
-- **缓存以段落内容为单位。** 目前不是任意相似句子的模糊翻译记忆。改变段落或保护结构可能需要新的翻译请求。
+- **缓存以精确内容为主。** 已有段落记录保持兼容；只对可严格对齐的独立句子建立新增缓存，不猜测任意相似语句的翻译，改段落或保护结构仍可能需要新的翻译请求。
 - **平台边界。** 桌面集成主要在 Windows VS Code 环境验证；其他平台、物理双屏、真实请求额度、提供商输出及所有期刊模板组合需要按具体环境验证。
 - 英文文件保存到磁盘前，外部工具只看到旧磁盘内容。插件不会自动保存其他尚未提交的源码编辑。
 
@@ -185,7 +207,7 @@ npx playwright install chromium
 npm test
 ```
 
-公开源码已通过干净克隆导入、构建及 182 项合成/浏览器回归测试。另有独立 VS Code 桌面集成测试，默认使用 Mock 或本机模拟接口，无需真实 API Key。具体的开发命令、可选 TeX Live、Poppler 和桌面集成验收见 `CONTRIBUTING.md`。
+0.1.14 的公开源码已通过干净克隆导入与构建。0.2.0 开发版已通过 183 项核心测试（含本机 PDF smoke test）与 29 项浏览器及兼容回归。另有独立 VS Code 桌面集成测试，默认使用 Mock 或本机模拟接口，无需真实 API Key。具体的开发命令、可选 TeX Live、Poppler 和桌面集成验收见 `CONTRIBUTING.md`。
 
 ```text
 src/core/       LaTeX 解析、局部编辑校验、翻译协议
