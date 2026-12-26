@@ -59,3 +59,36 @@ test("legacy roman declaration in existing math is a safe explicit formula kerne
  assert.equal(validateInlineRevision(s,b,[],[{id:f.id,text:"M_{\\rm peak}(t)"}]).result,"A parameter $M_{\\rm peak}(t)$ is here.");
 });
 
+
+test("explicit rich full paragraph permits new/delete/move verified formula, number, symbol and citation with one edit",()=>{
+ const {validateExplicitRichEdit}=require("../src/core/inlineEdit") as typeof import("../src/core/inlineEdit");
+ const t="\\section{Intro}\r\nA measured value is 12 ms and $x+y$, see \\cite{old}.\r\n\r\nOutside stays 10 ms.";
+ const b=parse(t).find(x=>x.editable&&x.source.includes("A measured"))!;
+ const replacement=b.source.replace("A measured value is 12 ms and $x+y$, see \\cite{old}.","The new $a+b$ and $c=d$ give 20 MiB < 30 MiB, see \\ref{new}.");
+ const r=validateExplicitRichEdit(t,b,replacement);
+ assert.equal(r.result,t.slice(0,b.start)+replacement+t.slice(b.end));
+ assert.deepEqual(r.edits,[{start:b.start,end:b.end,text:replacement}]);
+ const next=parse(r.result).find(x=>x.editable&&x.source.includes("The new"))!;
+ assert.equal(inlineTargets(next).filter(x=>x.kind==="formula").length,2);
+ const empty=next.source.replace("The new $a+b$ and $c=d$ give 20 MiB < 30 MiB, see \\ref{new}.","Plain prose remains.");
+ assert.equal(validateExplicitRichEdit(r.result,next,empty).result,r.result.replace(next.source,empty));
+});
+test("explicit rich whole paragraph rejects injection and existing protected structures/comments/labels",()=>{
+ const {validateExplicitRichEdit}=require("../src/core/inlineEdit") as typeof import("../src/core/inlineEdit");
+ const t="First plain paragraph.\n\nUnrelated paragraph.",b=parse(t)[0];
+ for(const bad of [
+  "A \\input{secret}.","A \\label{new}.","A % new comment","A $x\\label{hidden}$.",
+  "A \\cite[\\input{secret}]{key}.","A $\\input{secret}$.",
+  "A \\begin{equation}x\\end{equation}.","A \\newcommand{\\evil}{x}.",
+  "A paragraph.\n\nA second paragraph.","A 1,,2 value.","A \\textbf{unapproved wrapper}.",
+  " A leading space.","A trailing space. "
+ ])assert.throws(()=>validateExplicitRichEdit(t,b,bad),/Unsafe/,bad);
+ for(const old of [
+  "An old % comment\nparagraph.","An old \\label{existing} paragraph.",
+  "An old $x\\label{existing}$ paragraph.","An old \\cite[\\input{hidden}]{key} paragraph.",
+  "An old \\textbf{wrapper} paragraph.","An old \\unknown{x} paragraph."
+ ]){const p=parse(old)[0];assert.throws(()=>validateExplicitRichEdit(old,p,"Replacement prose."),/Unsafe/,old);}
+ assert.throws(()=>validateExplicitRichEdit(t.replace("First","Changed"),b,"New prose."));
+ assert.throws(()=>validateExplicitRichEdit(t,{...b,slots:[]},"New prose."),/Unsafe/);
+});
+

@@ -116,3 +116,67 @@ export function validateInlineRevision(text:string,claim:SourceBlock,changes:Rev
  return {edits,result};
 }
 
+
+export function isExplicitRichParagraph(block:SourceBlock):boolean{
+  if(!block.editable||block.kind!=="paragraph")return false;
+  const targets=new Map(inlineTargets(block).map(t=>[t.id,t]));
+  for(const atom of block.atoms){
+   if(atom.kind==="whitespace")continue;
+   const target=targets.get(atom.id);if(!target)return false;
+   if(target.kind==="formula"){
+    const raw=atom.text;let body:string|undefined;
+    if(raw.startsWith("\\(")&&raw.endsWith("\\)"))body=raw.slice(2,-2);
+    else if(raw.startsWith("$")&&!raw.startsWith("$$")&&raw.endsWith("$"))body=raw.slice(1,-1);
+    // Reject hidden label/tag/citation/comment suffixes: deleting this atom
+    // must never delete an unrelated protected definition or metadata field.
+    if(body===undefined||body.trim()!==target.tex)return false;
+   }
+   if(target.kind==="reference"){
+    const m=REFERENCE.exec(atom.text);if(!m)return false;
+    // The reference-key editor retains the existing optional arguments, but
+    // an entire rich replacement must independently validate those arguments.
+    for(const opt of m[1].matchAll(/\[([^\]]*)\]/gu))if(!/^[A-Za-z0-9 .,:;()\/+\-]*$/u.test(opt[1]))return false;
+   }
+  }
+  return true;
+}
+/** Explicit user-entered full paragraph LaTeX. Unlike AI prose revision this
+ * authorizes additions/removals/reordering of independently verified inline
+ * facts; never authorizes comments, labels, unknown commands or layout.
+ * Callers must present a confirmation and execute this single exact edit. */
+export function validateExplicitRichEdit(text:string,claim:SourceBlock,newSource:string):ValidatedRevision{
+ if(typeof text!=="string"||typeof newSource!=="string"||newSource.length>100000)fail("invalid explicit paragraph input");
+ const b=canonicalBlock(text,claim);
+ if(b.kind!=="paragraph")fail("only an ordinary editable paragraph supports explicit rich replacement");
+
+ if(!isExplicitRichParagraph(b))fail("original paragraph contains locks not authorized for rich replacement; use exact native source editing");
+ if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u2028\u2029\uFEFF\p{Cf}\p{Cs}]/u.test(newSource)||/\r(?!\n)/u.test(newSource))fail("invalid control characters or line endings");
+ // Normalize only platform newline representation; mixed originals are
+ // ambiguous, so never guess which individual line ending should be replaced.
+ const oldCRLF=b.source.includes("\r\n"),oldLF=b.source.replaceAll("\r\n","").includes("\n");
+ if(oldCRLF&&oldLF&&newSource!==b.source)fail("mixed original line endings require exact native editing");
+ let replacement=newSource;
+ if(!(oldCRLF&&oldLF)){
+  const useCRLF=oldCRLF||(!oldLF&&text.includes("\r\n")&&!text.replaceAll("\r\n","").includes("\n"));
+  replacement=newSource.replaceAll("\r\n","\n");
+  if(useCRLF)replacement=replacement.replaceAll("\n","\r\n");
+ }
+ const leading=(s:string)=>/^[ \t\r\n]*/u.exec(s)![0],trailing=(s:string)=>/[ \t\r\n]*$/u.exec(s)![0];
+ if(!replacement.trim()||leading(b.source)!==leading(replacement)||trailing(b.source)!==trailing(replacement)||/(?:\r\n|\n)[ \t]*(?:\r\n|\n)/u.test(replacement))fail("paragraph boundary or blank-line structure changed");
+ if(replacement===b.source)return {edits:[],result:text};
+ const result=text.slice(0,b.start)+replacement+text.slice(b.end),d=replacement.length-b.source.length;
+ const before=parseSource(text,b.uri),after=parseSource(result,b.uri),index=before.findIndex(x=>x.id===b.id);
+ if(index<0||after.length!==before.length)fail("replacement changes document block topology");
+ const candidate=after[index];
+ if(candidate.start!==b.start||candidate.end!==b.end+d||candidate.source!==replacement||!isExplicitRichParagraph(candidate))fail("replacement is not one fully validated rich paragraph");
+ for(let i=0;i<before.length;i++){
+  if(i===index)continue;
+  const a=before[i],n=after[i],shift=i>index?d:0;
+  if(n.start!==a.start+shift||n.end!==a.end+shift||n.source!==a.source||n.rawHash!==a.rawHash||n.kind!==a.kind||n.editable!==a.editable||
+    n.atoms.length!==a.atoms.length||n.slots.length!==a.slots.length||
+    !a.atoms.every((s,j)=>s.id===n.atoms[j].id&&s.kind===n.atoms[j].kind&&s.text===n.atoms[j].text&&s.start+shift===n.atoms[j].start&&s.end+shift===n.atoms[j].end)||
+    !a.slots.every((s,j)=>s.id===n.slots[j].id&&s.text===n.slots[j].text&&s.start+shift===n.slots[j].start&&s.end+shift===n.slots[j].end))fail("unrelated source mapping changed");
+ }
+ return {result,edits:[{start:b.start,end:b.end,text:replacement}]};
+}
+

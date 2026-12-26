@@ -19,12 +19,14 @@ interface ResolveOptions {
   loadLegacy?: () => Promise<string|undefined>;
   validate?: (value:string)=>boolean;
 }
+export interface MemoryBackup {format:"bls-translation-memory";version:1;entries:Array<{key:string;value:string}>}
+export interface BatchMemoryItem {key:string;validate?:(value:string)=>boolean}
 interface MemoryOptions { waitMs?:number; pollMs?:number; heartbeatMs?:number; staleMs?:number }
 function absent(e:unknown):boolean {return (e as NodeJS.ErrnoException)?.code==='ENOENT'}
 function aborted(signal?:AbortSignal) {if(signal?.aborted)throw new DOMException('Translation cancelled','AbortError')}
 function cancelled(e:unknown,signal?:AbortSignal):boolean {
   const err=e as {name?:string;code?:string}|null;
-  return !!signal?.aborted||err?.name==='AbortError'||err?.code==='ABORTED'||err?.code==='ABORT_ERR';
+  return !!signal?.aborted||err?.name==='AbortError'||err?.code==='ABORTED'||err?.code==='ABORT_ERR'||err?.code==='OFFLINE_MISS';
 }
 function validValue(value:unknown, validate?:ResolveOptions['validate']):value is string {
   return typeof value==='string' && value.trim().length>0 && value.length<=MAX_VALUE && (!validate || validate(value));
@@ -85,7 +87,9 @@ export class PersistentTranslationMemory {
   }
   private file(key:string){if(key.length!==64||!KEY.test(key))throw new Error('Invalid translation memory key');return path.join(this.entries,key+'.json')}
   private async read(key:string):Promise<Entry|undefined>{
-    const raw=await readJSON(this.file(key));
+    const file=this.file(key);const st=await fs.lstat(file).catch(e=>{if(absent(e))return undefined;throw e});
+    if(st&&(!st.isFile()||st.isSymbolicLink()))throw new Error("Unsafe translation memory entry");
+    const raw=await readJSON(file);
     if(raw===undefined)return undefined;
     const entry=raw as Entry;
     if(!entry || entry.version!==2 || (entry.value!==undefined&&!validValue(entry.value))
@@ -179,7 +183,7 @@ export class PersistentTranslationMemory {
         if(!validValue(value,validate))throw new Error('Invalid generated translation');
       }catch(e){
         if(!refreshId&&!cancelled(e,signal))ordinaryFailed=true;
-        if(refreshId&&!signal?.aborted&&(e as Error)?.name!=='AbortError'){
+        if(refreshId&&!cancelled(e,signal)){
           refreshes[refreshId]='failed';
           await atomicJSON(this.file(key),{version:2,value:old?.value,refreshes});
         }
@@ -191,5 +195,85 @@ export class PersistentTranslationMemory {
       return{value,cacheHit:legacy};
     }finally{await release(ordinaryFailed)}
   }
+  /** Independent sentence records, locked in deterministic order. Only truly
+   * missing keys are generated in one batch. Validate every response first. */
+  async resolveBatch(items:readonly BatchMemoryItem[],signal:AbortSignal|undefined,
+    generate:(missing:readonly string[])=>Promise<ReadonlyMap<string,string>>):Promise<Map<string,{value:string;cacheHit:boolean}>>{
+    if(!items.length||items.length>16||new Set(items.map(i=>i.key)).size!==items.length)throw Error('Invalid translation batch');
+    for(const item of items)this.file(item.key);
+    const result=new Map<string,{value:string;cacheHit:boolean}>(),releases:Array<{key:string;release:(ordinaryFailed?:true)=>Promise<void>}>=[];
+    const started=Date.now();let batchFailed=false;
+    const missing:BatchMemoryItem[]=[];
+    try{
+      aborted(signal);await fs.mkdir(this.entries,{recursive:true,mode:0o700});
+      for(const item of [...items].sort((a,b)=>a.key.localeCompare(b.key))){
+        aborted(signal);const hit=await this.get(item.key,item.validate);
+        if(hit){result.set(item.key,{...hit,cacheHit:true});continue;}
+        try{releases.push({key:item.key,release:await this.lease(item.key,signal,started)}); }catch(e){
+          if(e instanceof TranslationMemoryFlightError){const retryHit=await this.get(item.key,item.validate);if(retryHit){result.set(item.key,{...retryHit,cacheHit:true});continue;}}throw e;}
+        const again=await this.get(item.key,item.validate);
+        if(again)result.set(item.key,{...again,cacheHit:true});else missing.push(item);
+      }
+      if(!missing.length)return result;
+      aborted(signal);let values:ReadonlyMap<string,string>;
+      try{
+        values=await generate(missing.map(i=>i.key));aborted(signal);
+        if(values.size!==missing.length||missing.some(i=>!validValue(values.get(i.key),i.validate)))throw Error('Invalid sentence translation batch');
+      }catch(e){if(!cancelled(e,signal))batchFailed=true;throw e;}
+      for(const item of missing){
+        aborted(signal);const value=values.get(item.key)!;const old=await this.read(item.key);
+        await atomicJSON(this.file(item.key),{version:2,value,refreshes:old?.refreshes??{}});
+        result.set(item.key,{value,cacheHit:false});
+      }
+      return result;
+    }finally{let error:unknown;for(const {key,release} of releases.reverse()){try{await release(batchFailed&&missing.some(i=>i.key===key)?true:undefined)}catch(e){error??=e;}}if(error)throw error;}
+  }
+
+  async stats():Promise<{count:number;bytes:number}>{
+    let names:string[]=[];try{names=await fs.readdir(this.entries)}catch(e){if(!absent(e))throw e;}
+    let count=0,bytes=0;
+    for(const name of names){const key=name.slice(0,-5);if(!name.endsWith('.json')||!KEY.test(key))continue;
+      const entry=await this.read(key);if(entry?.value!==undefined){count++;bytes+=Buffer.byteLength(entry.value,'utf8');}}
+    return {count,bytes};
+  }
+  /** Explicit user-selected export, excludes leases, timestamps, refresh IDs,
+   * paths, provider configuration, and credentials. Values may be sensitive. */
+  async exportBackup():Promise<MemoryBackup>{
+    let names:string[]=[];try{names=await fs.readdir(this.entries)}catch(e){if(!absent(e))throw e;}
+    const entries:MemoryBackup['entries']=[];let bytes=128;
+    for(const name of names.sort()){const key=name.slice(0,-5);if(!name.endsWith('.json')||!KEY.test(key))continue;
+      const entry=await this.read(key);if(entry?.value===undefined)continue;
+      bytes+=Buffer.byteLength(JSON.stringify({key,value:entry.value}),'utf8')+1;
+      if(entries.length>=100_000||bytes>128*1024*1024)throw Error('Translation backup exceeds safe export size');
+      entries.push({key,value:entry.value});}
+    return {format:'bls-translation-memory',version:1,entries};
+  }
+  /** Validate entire backup before writing. Each new record is atomically
+   * published under its ordinary per-key lease; never replace any prior value. */
+  async importBackup(data:unknown,signal?:AbortSignal):Promise<{imported:number;skipped:number}>{
+    aborted(signal);
+    const backup=data as MemoryBackup;
+    if(!backup||typeof backup!=='object'||Array.isArray(backup)||Object.keys(backup).sort().join(',')!=='entries,format,version'||
+      backup.format!=='bls-translation-memory'||backup.version!==1||!Array.isArray(backup.entries)||backup.entries.length>100_000)throw Error('Invalid translation backup');
+    const seen=new Set<string>();let bytes=128;
+    for(const entry of backup.entries){
+      if(!entry||typeof entry!=='object'||Array.isArray(entry)||Object.keys(entry).sort().join(',')!=='key,value'||
+        typeof entry.key!=='string'||entry.key.length!==64||!KEY.test(entry.key)||seen.has(entry.key)||!validValue(entry.value))throw Error('Invalid translation backup entry');
+      seen.add(entry.key);bytes+=Buffer.byteLength(JSON.stringify(entry),'utf8')+1;
+      if(bytes>128*1024*1024)throw Error('Translation backup exceeds safe import size');
+    }
+    await fs.mkdir(this.entries,{recursive:true,mode:0o700});let imported=0,skipped=0;
+    for(const entry of backup.entries){
+      aborted(signal);const release=await this.lease(entry.key,signal);
+      try{
+        aborted(signal);const old=await this.read(entry.key);
+        if(old?.value!==undefined){skipped++;continue;}
+        await atomicJSON(this.file(entry.key),{version:2,value:entry.value,refreshes:old?.refreshes??{}});
+        imported++;
+      }finally{await release();}
+    }
+    return {imported,skipped};
+  }
+
 }
 

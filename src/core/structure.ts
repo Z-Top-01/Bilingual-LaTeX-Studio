@@ -1,5 +1,6 @@
 import { parseSource, type SourceBlock } from "./sourcemap";
 import { canonicalBlock, checkReplacement, type ValidatedRevision } from "./safety";
+import { isExplicitRichParagraph } from "./inlineEdit";
 
 function fail(reason:string):never { throw new Error("Unsafe structure operation: "+reason); }
 
@@ -29,6 +30,7 @@ function sameBlock(old:SourceBlock,next:SourceBlock,shift:number):boolean {
 function plainParagraph(b:SourceBlock):boolean {
   return b.editable&&b.kind==="paragraph"&&b.atoms.every(a=>a.kind==="whitespace"&&/^[ \t\r\n]*$/.test(a.text));
 }
+function richParagraph(b:SourceBlock):boolean{return isExplicitRichParagraph(b);}
 function editableParagraph(b:SourceBlock|undefined):b is SourceBlock {
   return !!b&&b.kind==="paragraph"&&b.editable;
 }
@@ -36,10 +38,11 @@ function editableParagraph(b:SourceBlock|undefined):b is SourceBlock {
 /** Insert a single generated prose paragraph directly after the selected existing paragraph.
  * The existing blank separator remains intact; the new gap uses the same LF/CRLF convention.
  * Only explicit caller-confirmed structure edits may invoke this validator. */
-export function validateInsertParagraph(text:string,block:SourceBlock,english:string):ValidatedRevision {
+function insertParagraph(text:string,block:SourceBlock,english:string,rich:boolean):ValidatedRevision {
   const {b,all,index}=locate(text,block);
   if(typeof english!=="string"||english.trim()!==english||!english.length||!/[A-Za-z]/.test(english))fail("New paragraph must be nonempty trimmed English prose");
-  checkReplacement(english);
+  if(rich){if(english.length>16384||/[\r\n\u0000-\u001f\u007f-\u009f\p{Cf}\p{Cs}]/u.test(english))fail("Invalid explicit paragraph text");}
+  else checkReplacement(english);
   const next=all[index+1];
   if(!editableParagraph(next))fail("The next source block must be an ordinary editable paragraph");
   const eol=blankSeparator(text,b.end,next.start);
@@ -50,7 +53,7 @@ export function validateInsertParagraph(text:string,block:SourceBlock,english:st
   if(reparsed.length!==all.length+1)fail("Insert would not produce exactly one new paragraph");
   const newBlock=reparsed[index+1];
   const insertedStart=b.end+eol.length*2;
-  if(!plainParagraph(newBlock)||newBlock.start!==insertedStart||newBlock.end!==insertedStart+english.length||newBlock.source!==english)fail("New prose is not one independent plain paragraph");
+  if(!(rich?richParagraph(newBlock):plainParagraph(newBlock))||newBlock.start!==insertedStart||newBlock.end!==insertedStart+english.length||newBlock.source!==english)fail("New prose is not one independent plain paragraph");
   for(let i=0;i<all.length;i++){
     const n=reparsed[i<=index?i:i+1];
     if(!sameBlock(all[i],n,i<=index?0:insertion.length))fail("Insert alters an existing block or protected boundary");
@@ -58,12 +61,15 @@ export function validateInsertParagraph(text:string,block:SourceBlock,english:st
   return {edits:[{start:b.end,end:b.end,text:insertion}],result};
 }
 
+export function validateInsertParagraph(text:string,block:SourceBlock,english:string):ValidatedRevision{return insertParagraph(text,block,english,false);}
+/** Explicit user-entered, confirmed rich text only; never use for AI generated prose. */
+export function validateInsertRichParagraph(text:string,block:SourceBlock,english:string):ValidatedRevision{return insertParagraph(text,block,english,true);}
 /** Delete a plain selected paragraph. Keep one adjacent existing separator; remove
  * the other separator together with the paragraph. No protected scientific facts,
  * comments, LaTeX constructs or unknown structures can be deleted by this operation. */
-export function validateDeleteParagraph(text:string,block:SourceBlock):ValidatedRevision {
+function deleteParagraph(text:string,block:SourceBlock,rich:boolean):ValidatedRevision {
   const {b,all,index}=locate(text,block);
-  if(!plainParagraph(b))fail("Paragraph contains protected commands, symbols, facts, math or comments");
+  if(!(rich?richParagraph(b):plainParagraph(b)))fail("Paragraph contains protected commands, symbols, facts, math or comments");
   const previous=all[index-1],next=all[index+1];
   if(!previous&&!next)fail("No adjacent paragraph separator to preserve");
   if(previous&&!editableParagraph(previous))fail("The preceding block is not an ordinary editable paragraph");
@@ -89,3 +95,7 @@ export function validateDeleteParagraph(text:string,block:SourceBlock):Validated
   return {edits:[{start,end,text:""}],result};
 }
 
+
+export function validateDeleteParagraph(text:string,block:SourceBlock):ValidatedRevision{return deleteParagraph(text,block,false);}
+/** Explicit user-confirmed deletion of safe inline facts only, never labels/comments. */
+export function validateDeleteRichParagraph(text:string,block:SourceBlock):ValidatedRevision{return deleteParagraph(text,block,true);}

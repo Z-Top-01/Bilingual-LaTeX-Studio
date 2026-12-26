@@ -125,13 +125,16 @@ function requiredGroups(t:string,start:number,n:number,option=false):boolean{
 function mathSignature(tex:string,form:Form,macros?:DisplayMacros):string[]|undefined{
   if(typeof tex!=="string"||!tex.length||tex.length>MAX_TEX||tex.trim()!==tex||FORBIDDEN_CONTROLS.test(tex)||tex.includes("^^")||/\r(?!\n)/u.test(tex)||/\n[ \t\r]*\n/u.test(tex)||form==="inline"&&/[\r\n]/.test(tex))return undefined;
   const structure:string[]=[];let depth=0,substantive=false;const lefts:number[]=[];
+  const envs:{name:string;depth:number;leftCount:number}[]=[];
+  const innerEnvs=new Set(["aligned","gathered","split","cases","matrix","pmatrix","bmatrix","Bmatrix","vmatrix","Vmatrix","smallmatrix"]);
+  const alignmentAllowed=()=>{const e=envs.at(-1);return e?depth===e.depth&&lefts.length===e.leftCount:form==="align"&&depth===0&&lefts.length===0;};
   for(let i=0;i<tex.length;){
     const ch=tex[i];
     if(ch==="\\"){
       const c=command(tex,i);if(!c)return undefined;
       if(!c.word){
         if(c.name==="\\"){
-          if(form!=="align"||depth!==0||lefts.length)return undefined;
+          if(!alignmentAllowed())return undefined;
           let end=c.end;const j=ws(tex,end);
           if(tex[j]==="["){
             const e=groupEnd(tex,j,"[","]");
@@ -142,6 +145,19 @@ function mathSignature(tex:string,form:Form,macros?:DisplayMacros):string[]|unde
         }
         if(!SYMBOL_CMDS.has(c.name))return undefined;
         substantive=true;i=c.end;continue;
+      }
+      if(c.name==="begin"||c.name==="end"){
+        const m=/^[ \t]*\{([A-Za-z]+)\}/u.exec(tex.slice(c.end));
+        if(!m||!innerEnvs.has(m[1]))return undefined;
+        let end=c.end+m[0].length;
+        if(c.name==="begin"){
+          if(envs.length>=16)return undefined;
+          if(m[1]==="aligned"||m[1]==="gathered"){
+            const j=ws(tex,end);if(tex[j]==="["){const opt=/^\[[tbc]\]/u.exec(tex.slice(j));if(!opt)return undefined;end=j+opt[0].length;}
+          }
+          envs.push({name:m[1],depth,leftCount:lefts.length});
+        }else{const old=envs.pop();if(!old||old.name!==m[1]||old.depth!==depth||old.leftCount!==lefts.length)return undefined;}
+        structure.push(tex.slice(i,end));i=end;continue;
       }
       if(c.name==="left"||c.name==="middle"||c.name==="right"||SCALED_DELIM.has(c.name)){
         const end=delimiterEnd(tex,c.end);if(end===undefined)return undefined;
@@ -165,7 +181,7 @@ function mathSignature(tex:string,form:Form,macros?:DisplayMacros):string[]|unde
     if(ch==="{"){if(++depth>MAX_DEPTH)return undefined;i++;continue;}
     if(ch==="}"){if(lefts.at(-1)===depth||--depth<0)return undefined;i++;continue;}
     if(ch==="&"){
-      if(form!=="align"||depth!==0||lefts.length)return undefined;
+      if(!alignmentAllowed())return undefined;
       structure.push("&");i++;continue;
     }
     if(ch==="^"||ch==="_"){
@@ -177,7 +193,7 @@ function mathSignature(tex:string,form:Form,macros?:DisplayMacros):string[]|unde
     if(!/[ \t\r\n]/u.test(cp))substantive=true;
     i+=cp.length;
   }
-  return depth===0&&lefts.length===0&&substantive?structure:undefined;
+  return depth===0&&lefts.length===0&&envs.length===0&&substantive?structure:undefined;
 }
 function locateRaw(raw:string,atomStart:number,id:string,macros?:DisplayMacros):Located|undefined{
   const delim=splitDelimiters(raw);if(!delim)return undefined;

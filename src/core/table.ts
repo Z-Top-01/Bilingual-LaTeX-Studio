@@ -16,7 +16,7 @@ type Command={name:string;end:number;word:boolean};
 type Group={start:number;end:number;after:number};
 type Env={name:string;start:number;end:number;begin:boolean};
 const CONTAINERS=new Set(["table","table*","threeparttable","sidewaystable","wraptable","adjustbox","center","minipage"]);
-const TABULAR=new Set(["tabular","tabular*","tabularx","longtable"]);
+const TABULAR=new Set(["tabular","tabular*","tabularx","longtable","xltabular","tabulary"]);
 const OPAQUE=new Set(["verbatim","verbatim*","Verbatim","lstlisting","minted","comment","tikzpicture","pgfpicture","tablenotes"]);
 const MAX_COLUMNS=128,MAX_ROWS=2000,MAX_CELL=16384,MAX_DEPTH=48;
 function fail(s:string):never{throw new Error("Unsafe table edit: "+s);}
@@ -95,7 +95,7 @@ function matchEnv(t:string,e:Env,end=t.length):Env|undefined{
   i=advance(t,i,end);
  }return undefined;
 }
-function columnSpec(spec:string,depth=0):TableColumn[]{
+function columnSpec(spec:string,depth=0,tabulary=false):TableColumn[]{
  if(depth>8)why("列规格嵌套过深");
  const cols:TableColumn[]=[];let pendingRule=false,pendingAlign:Align|undefined;
  function add(align:Align,left=false,right=false){
@@ -109,7 +109,8 @@ function columnSpec(spec:string,depth=0):TableColumn[]{
   const ch=spec[i++];
   if(ch==="|"){pendingRule=true;if(cols.length)cols[cols.length-1].rightRule=true;continue;}
   if(ch==="l"||ch==="c"||ch==="r"){add(ch==="l"?"left":ch==="c"?"center":"right");continue;}
-  if(ch==="p"||ch==="m"||ch==="b"){
+  if(tabulary&&/^[LCRJ]$/u.test(ch)){add(ch==="C"?"center":ch==="R"?"right":"left");continue;}
+    if(ch==="p"||ch==="m"||ch==="b"){
    i=required(spec,i).after;add("left");continue;
   }
   if(ch==="X"||ch==="S"){
@@ -123,7 +124,7 @@ function columnSpec(spec:string,depth=0):TableColumn[]{
   if(ch==="*"){
    const n=required(spec,i),inner=required(spec,n.after);i=inner.after;
    const ns=raw(spec,n).trim();if(!/^[1-9]\d{0,2}$/.test(ns))why("无效的重复列数");
-   const repeated=columnSpec(raw(spec,inner),depth+1);
+   const repeated=columnSpec(raw(spec,inner),depth+1,tabulary);
    const count=Number(ns);if(count*repeated.length+cols.length>MAX_COLUMNS)why("重复列数超出安全限制");
    for(let k=0;k<count;k++)for(const c of repeated)add(c.align,!!c.leftRule,!!c.rightRule);
    continue;
@@ -172,10 +173,10 @@ function findTables(t:string,start:number,end:number,out:Found[],captions:string
 }
 function tableHeader(t:string,e:Env,close:Env):{columns:TableColumn[];body:number}{
  let i=e.end;
- if(e.name==="tabular*"||e.name==="tabularx")i=required(t,i,close.start).after;
+ if(e.name==="tabular*"||e.name==="tabularx"||e.name==="xltabular"||e.name==="tabulary")i=required(t,i,close.start).after;
  const pos=optional(t,i,close.start);if(pos)i=pos.after;
  const spec=required(t,i,close.start);
- return {columns:columnSpec(raw(t,spec)),body:spec.after};
+ return {columns:columnSpec(raw(t,spec),0,e.name==="tabulary"),body:spec.after};
 }
 function kernelBounds(t:string,start:number,end:number):{start:number;end:number;interiorComment:boolean}{
  // Leading/trailing whitespace and complete comments are immutable. An interior comment
@@ -204,7 +205,7 @@ function mathSafe(tex:string):boolean{
  const close=open;
  return targets.length===1&&targets[0].tex===tex.slice(open,tex.length-close).trim();
 }
-const CELL_TEXT_ONE=new Set(["textbf","textit","emph","textnormal","textrm","textsf","texttt","textsl","textsc","underline","mbox","num","unit","textsuperscript","textsubscript"]);
+const CELL_TEXT_ONE=new Set(["textbf","textit","emph","textnormal","textrm","textsf","texttt","textsl","textsc","textup","underline","mbox","num","unit","textsuperscript","textsubscript"]);
 const CELL_TEXT_TWO=new Set(["SI","qty","numrange"]);
 const CELL_NOARG=new Set(["bfseries","itshape","rmfamily","sffamily","ttfamily","upshape","normalfont","LaTeX","TeX","ldots","dots","quad","qquad","enspace","textemdash","textendash","textellipsis","textasciitilde","textbackslash"]);
 const CELL_SYMBOL=new Set(["&","%","_","$","#","{","}"," ",",",";",":","!","-","/","|"]);

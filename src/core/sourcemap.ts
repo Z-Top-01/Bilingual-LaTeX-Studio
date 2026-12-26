@@ -21,11 +21,11 @@ const TEXT_WRAPPERS = new Set(["textbf","textit","emph","textnormal","textrm","t
 const HEADING = new Set(["section","subsection","subsubsection","paragraph","subparagraph","chapter","part"]);
 const TEXT_ENVS = new Set(["document","abstract","keywords","keyword","IEEEkeywords","frontmatter","IEEEabstract","@twocolumnfalse","itemize","enumerate","description","highlights","theorem","lemma","corollary","proposition","definition","proof","remark","assumption","center","flushleft","flushright"]);
 const FIG_ENVS = new Set(["figure","figure*","teaserfigure","subfigure","subfigure*","wrapfigure","sidewaysfigure","tikzpicture","pgfpicture","picture","circuitikz","axis"]);
-const TABLE_ENVS = new Set(["table","table*","tabular","tabular*","tabularx","longtable","threeparttable","sidewaystable","wraptable","supertabular","xtabular","subtable","tblr","longtblr","xltabular","NiceTabular"]);
+const TABLE_ENVS = new Set(["table","table*","tabular","tabular*","tabularx","longtable","threeparttable","sidewaystable","wraptable","supertabular","xtabular","subtable","tblr","longtblr","xltabular","tabulary","NiceTabular"]);
 const ALGORITHM_ENVS=new Set(["algorithm","algorithm*","algorithmic","algorithm2e"]);
 const MATH_ENVS = new Set(["equation","equation*","align","align*","gather","gather*","multline","multline*","flalign","flalign*","eqnarray","eqnarray*","displaymath","math","alignat","alignat*","aligned","alignedat","gathered","split"]);
 const VERBATIM_ENVS = new Set(["verbatim","verbatim*","Verbatim","lstlisting","minted","comment"]);
-const ONE_ARG = new Set(["tnoteref","fnref","corref","inst","IEEEauthorrefmark","cite","citep","citet","citealp","citeauthor","citeyear","citeyearpar","Citet","Citep","Citeauthor","ref","pageref","eqref","autoref","cref","Cref","label","url","path","includegraphics","input","include","footnote","texttt","ensuremath","phantom","hphantom","vphantom","num","unit","acrshort","acrlong","acrfull","gls","Gls"]);
+const ONE_ARG = new Set(["tnoteref","fnref","corref","inst","IEEEauthorrefmark","cite","citep","citet","citealp","citeauthor","citeyear","citeyearpar","Citet","Citep","Citeauthor","ref","pageref","eqref","autoref","cref","Cref","label","url","path","includegraphics","input","include","subfile","subfileinclude","footnote","texttt","ensuremath","phantom","hphantom","vphantom","num","unit","acrshort","acrlong","acrfull","gls","Gls"]);
 const TWO_ARG = new Set(["href","SI","qty","numrange","SIrange","qtyrange"]);
 const SAFE_SYMBOLS = new Set(["%", "$", "#", "_", "&", "{", "}", "~", "^", "\\", ",", ";", ":", "!", " ", "-", "/"]);
 const NUMERIC = /^(?:(?:[A-Za-z][A-Za-z0-9_.-]*[0-9][A-Za-z0-9_.-]*|[+\-−±]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+\-−]?\d+)?(?:[A-Za-z][A-Za-z0-9_.-]*)?)(?:(?:[ \t~]|\\,)*(?:\\%|ms|us|μs|µs|ns|s|sec|seconds?|min|h|KiB|MiB|GiB|TiB|KB|MB|GB|TB|B|bytes?|req\/s|tok\/s|tokens?\/s|kHz|MHz|GHz|W|kW|J|kJ|pp|pts?|x|×|°C|fps|epochs?|seconds?|minutes?|hours?|requests?|samples?|runs?|sequences?|percent|times|millions?|billions?|trillions?)\b|[ \t~]*(?:\\%))?)/u;
@@ -368,7 +368,7 @@ function parseRegion(t:string,uri:string,start:number,end:number,out:SourceBlock
         if(t[j]==="["&&!g){out.push(readonlyBlock(t,uri,i,end,"list","Unclosed item label"));return;}
         listPrefixEnd=g?.end??c.end;i=listPrefixEnd;continue;
       }
-      if(c&&(name==="input"||name==="include"||name==="includeonly"||name==="bibliography"||name==="bibliographystyle")&&safeStructuralPrefix(t,i,start)){
+      if(c&&(name==="input"||name==="include"||name==="subfile"||name==="subfileinclude"||name==="includeonly"||name==="bibliography"||name==="bibliographystyle")&&safeStructuralPrefix(t,i,start)){
         flush(i);const ar=args(t,c,end,1);
         if(!ar){out.push(readonlyBlock(t,uri,i,end,"readonly","Unresolved file or bibliography directive"));return;}
         out.push(readonlyBlock(t,uri,i,ar.end,"readonly","Protected file or bibliography directive"));i=ar.end;p=i;continue;

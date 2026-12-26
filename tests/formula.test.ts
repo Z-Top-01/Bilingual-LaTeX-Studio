@@ -62,7 +62,7 @@ test("unsafe formulas (unknown commands, interspersed labels/refs/comments, malf
   "An $x+\\ref{eq:z}+z$ expression.",
   "\\begin{align}\na&=b \\label{r} \\\\\nc&=d\\end{align}",
   "\\begin{equation}\nx+y % comment\n+z\n\\end{equation}",
-  "\\begin{equation}\\begin{matrix}x&y\\end{matrix}\\end{equation}",
+  "\\begin{equation}\\begin{array}{cc}x&y\\end{array}\\end{equation}",
   "\\begin{equation} x+\\write18{bad}\\end{equation}",
   "An $\\left(x$ expression.",
   "An $x^$ expression.",
