@@ -51,6 +51,8 @@ const r22Only=process.env.BLS_R22_ONLY==='1';
 const mixedOnly=process.env.BLS_MIXED_ONLY==='1';
 const researchOnly=process.env.BLS_RESEARCH_ONLY==='1';
 const consentOnly=process.env.BLS_CONSENT_ONLY==='1';
+const segmentRecoveryOnly=process.env.BLS_SEGMENT_RECOVERY_ONLY==='1';
+if(segmentRecoveryOnly&&!testManifest)throw Error('Use the isolated TEST-ONLY VSIX for segment recovery regression');
 if(consentOnly&&!testManifest)throw Error('Use the isolated TEST-ONLY VSIX for consent regression');
 if(researchOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for research workflow test');
 if(mixedOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for mixed edit test');
@@ -91,7 +93,7 @@ const args = [
   '--skip-release-notes', '--disable-workspace-trust',
   '--user-data-dir=' + ud, '--extensions-dir=' + ed,
   '--extensionDevelopmentPath=' + developmentPath,
-  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':researchOnly?'research.cjs':consentOnly?'consent.cjs':'run.cjs')
+  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':researchOnly?'research.cjs':consentOnly?'consent.cjs':segmentRecoveryOnly?'segment-recovery.cjs':'run.cjs')
 ];
 let cdpPort;
 if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly){

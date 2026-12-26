@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-315e9c?style=flat-square" />
+  <img alt="Version 0.2.2" src="https://img.shields.io/badge/version-0.2.2-315e9c?style=flat-square" />
   <img alt="VS Code Extension" src="https://img.shields.io/badge/VS%20Code-extension-007ACC?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-source-3178C6?style=flat-square" />
   <img alt="MIT source license" src="https://img.shields.io/badge/Studio%20source-MIT-438263?style=flat-square" />
@@ -20,7 +20,7 @@
 
 ---
 
-> **v0.2.1｜独立科研工作区** · 不包含旧 PaperMirror 兼容运行时，采用来源明确的独立数学渲染组件。
+> **v0.2.2｜独立科研工作区** · 不包含旧 PaperMirror 兼容运行时，采用来源明确的独立数学渲染组件。
 >
 > **隐私与费用提示：** 默认 Mock 演示不调用模型。明确同意所选接口后，打开/保存论文及可见章节处理缺失译文时会自动发出请求，手动重译、修订和润色也会请求；接口收到所需原文/上下文、适用术语及风格规则，API Key 仅用于认证。普通文字并未自动匿名化。接收方、处理地点和留存期取决于用户选择的服务；服务商可能收费。作者不收集译文、凭据或遥测。扩展宿主的本地翻译记忆永久保留、无自动淘汰；此版没有内置批量清除按钮。可选的 PDF 图像/导出调用本机 Poppler 或浏览器。请参阅 [隐私声明](PRIVACY.md)。
 >
@@ -46,7 +46,7 @@
 
 ## 🚀 快速开始
 
-在 VS Code 扩展视图搜索 **Bilingual LaTeX Studio**，核对发布者 [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) 和扩展完整 ID `Z-Top-01.bilingual-latex-studio` 后安装。扩展本身免费，配置的第三方模型服务可能另行收费。也可以从源码构建同版本。
+在 VS Code 扩展视图搜索 **[Bilingual LaTeX Studio](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio)**，核对发布者 [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) 和扩展完整 ID `Z-Top-01.bilingual-latex-studio` 后安装。扩展本身免费，配置的第三方模型服务可能另行收费。也可以从源码构建同版本。
 
 如果已安装旧 `local-research.bilingual-latex-studio`，请先按 [迁移指南](MIGRATION.md) 导出翻译记忆、保留稿件及未完成草稿并禁用旧版，再切换到公开版。不同 ID 的密钥及本地状态独立，不要同时启用两版。
 
@@ -77,13 +77,13 @@ npm run package
 在 VS Code 命令面板执行 **Extensions: Install from VSIX...**，选择本地生成的：
 
 ```text
-releases/bilingual-latex-studio-0.2.1.vsix
+releases/bilingual-latex-studio-0.2.2.vsix
 ```
 
 也可在终端执行：
 
 ```bash
-code --install-extension releases/bilingual-latex-studio-0.2.1.vsix
+code --install-extension releases/bilingual-latex-studio-0.2.2.vsix
 ```
 
 打开 `examples/bilingual-demo.tex` 或 `examples/visual-demo/visual-demo.tex`，点击编辑器右上角 **A/中**。默认 Mock 模式无需网络或 API Key，可先验证界面和安全编辑流程。Mock 输出是演示译文，不是真实模型翻译。

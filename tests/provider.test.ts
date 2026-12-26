@@ -795,3 +795,63 @@ test("AI cannot modify protected formula or number through a prose slot or atom 
   const p=createProvider(realConfig,async()=>{throw Error("no request permitted for invalid lock sequence")});
   await assert.rejects(p.revise({...input,afterChinese:"changed text without locks"},signal()),errorCode("SCHEMA"));
 });
+
+// Synthetic reproduction of the lock topology, not any private manuscript text.
+test("isolated leading definite article is omitted locally for dense technical paragraph in one request",async()=>{
+  const token=(n:number)=>"[[LOCK_a"+n+"]]";
+  const text="The"+token(1)+token(2)+token(3)+" renderer uses a library"+token(4)+token(5)+token(6)+token(7)+" with a compatible module. Another runner reads records"+token(8)+token(9)+token(10)+" and prepares output. Every record is validated. Local metadata controls formatting. A separate process schedules work. The report stores the duration"+token(11)+token(12)+token(13)+" per run.";
+  const original=text;
+  let calls=0;
+  const p=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init);
+    assert.equal(d.text,original);
+    const gaps=d.gaps as Array<{id:string;text:string}>;
+    assert.equal(gaps.length,4);assert.equal(gaps.some(g=>/^\s*the\s*$/iu.test(g.text)),false);
+    assert.deepEqual(gaps.map(g=>g.id),["g0","g1","g2","g3"]);
+    return envelope({segments:gaps.map(g=>[g.id,"\u8bd1"+g.text]).reverse()});
+  });
+  const value=await p.translate({text,blockId:"synthetic-article"},signal(),{protocol:"single"});
+  assert.equal(calls,1);
+  assert.equal(text,original);
+  assert.equal(value.startsWith(token(1)+token(2)+token(3)),true);
+  assert.deepEqual(value.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g),original.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g));
+});
+test("article-local omission does not accept omitted substantive IDs, duplicate or unknown IDs or blank prose",async()=>{
+  const text="The[[LOCK_a1]][[LOCK_a2]][[LOCK_a3]] renderer uses a library[[LOCK_a4]][[LOCK_a5]][[LOCK_a6]][[LOCK_a7]] with a compatible module[[LOCK_a8]] per run.";
+  for(const defect of ['missing','duplicate','unknown','empty','echo'] as const){
+    let calls=0;
+    const p=createProvider(realConfig,async(_url,init)=>{
+      calls++;const d=providerPayload(init),gaps=d.gaps as Array<{id:string;text:string}>;
+      const pairs=gaps.map(g=>[g.id,defect==='echo'?g.text:"\u8bd1"+g.text]);
+      if(defect==='missing')pairs.pop();
+      if(defect==='duplicate')pairs[1][0]=pairs[0][0];
+      if(defect==='unknown')pairs[0][0]='g999';
+      if(defect==='empty')pairs[0][1]=' ';
+      return envelope({segments:calls===1?pairs:pairs.map(([id,translation])=>({id,translation}))});
+    });
+    // In automatic mode compact structural failure can request precisely one
+    // sparse-ID retry. The fake server deliberately fails again by the same defect.
+    await assert.rejects(p.translate({text,blockId:"synthetic-negative"},signal()),e=>e instanceof ProviderError&&e.code==="SCHEMA");
+    assert.equal(calls,2);
+  }
+});
+test("no arbitrary article elision outside narrow leading definite article; valid sparse response accepted after one bounded fallback",async()=>{
+  const text="The[[LOCK_a1]][[LOCK_a2]][[LOCK_a3]] renderer uses a library[[LOCK_a4]][[LOCK_a5]][[LOCK_a6]][[LOCK_a7]] with a compatible module[[LOCK_a8]] per run.";
+  let calls=0;
+  const p=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init),gaps=d.gaps as Array<{id:string;text:string}>;
+    if(calls===1)return envelope({segments:gaps.slice(1).map(g=>[g.id,"\u8bd1"+g.text])});
+    assert.deepEqual(gaps.map(g=>g.id),["g3","g7","g8"]);
+    return envelope({segments:gaps.map(g=>({id:g.id,translation:"\u8bd1"+g.text})).reverse()});
+  });
+  const val=await p.translate({text,blockId:"synthetic-retry"},signal());
+  assert.equal(calls,2);assert.equal(val.startsWith("[[LOCK_a1]]"),true);
+  for(const leading of ["A","An","Theorem","The model"]){
+    const nonElidable=text.replace(/^The/,leading);
+    const checked=createProvider(realConfig,async(_url,init)=>{
+      const d=providerPayload(init);assert.equal(d.gaps[0].text,leading);
+      return envelope({segments:d.gaps.map((g:{id:string;text:string})=>[g.id,"\u8bd1"+g.text])});
+    });
+    await checked.translate({text:nonElidable,blockId:"synthetic-no-elision"},signal(),{protocol:"compact"});
+  }
+});

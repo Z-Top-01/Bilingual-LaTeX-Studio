@@ -25,7 +25,7 @@
 
 ## Install or build
 
-Search **Bilingual LaTeX Studio** in the VS Code Extensions view. Verify publisher [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) and extension ID `Z-Top-01.bilingual-latex-studio`. The extension is free; your configured model provider may charge separately. When switching from a local build, first export memory and disable the old extension; see [Migration](MIGRATION.md). Do not enable both IDs together.
+Find **[Bilingual LaTeX Studio](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio)** in the VS Code Extensions view. Verify publisher [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) and extension ID `Z-Top-01.bilingual-latex-studio`. The extension is free; your configured model provider may charge separately. When switching from a local build, first export memory and disable the old extension; see [Migration](MIGRATION.md). Do not enable both IDs together.
 
 Requirements: Node.js 22.13+ and npm, desktop VS Code (manifest minimum 1.90; Windows is the main tested platform). Poppler is optional for local PDF-image previews; Edge/Chrome/Chromium is needed for local PDF export.
 
@@ -36,7 +36,7 @@ npm ci</code></pre>
 <pre><code>npm run check
 npm run build
 npm run package
-code --install-extension releases/bilingual-latex-studio-0.2.1.vsix</code></pre>
+code --install-extension releases/bilingual-latex-studio-0.2.2.vsix</code></pre>
 
 The independent build uses pinned official MathJax resources, not the PaperMirror VSIX import. See [Third-party notices](THIRD_PARTY_NOTICES.md).
 

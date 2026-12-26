@@ -31,7 +31,7 @@ async function activeDoc(controller:StudioController,project=false,resource?:vsc
   }catch(e){await vscode.window.showErrorMessage(e instanceof Error?e.message:'无法打开中文镜像');}
 }
 export async function activate(context:vscode.ExtensionContext){
-  if(!vscode.workspace.isTrusted)return Object.freeze({version:'0.2.1'});
+  if(!vscode.workspace.isTrusted)return Object.freeze({version:'0.2.2'});
   testing=typeof __BLS_TEST_BUILD__!=='undefined'&&__BLS_TEST_BUILD__&&(context.extensionMode===vscode.ExtensionMode.Test||Boolean(process.env.BLS_TEST_WORKSPACE&&process.env.BLS_TEST_REPORT&&process.env.BLS_TEST_PROJECT));
   const diagnosticChannel=vscode.window.createOutputChannel('Bilingual LaTeX Studio · API 诊断',{log:true});
   const diagnostics=new Diagnostics(diagnosticChannel);
@@ -58,6 +58,6 @@ export async function activate(context:vscode.ExtensionContext){
     vscode.commands.registerCommand('bilingualStudio.moveWindow',()=>c.movePanelToWindow()),
     vscode.window.registerWebviewPanelSerializer('bilingualStudio.mirror',{async deserializeWebviewPanel(panel){c.restorePanel(panel);}})
   );
-  return testing?{controller:c}:Object.freeze({version:'0.2.1'});
+  return testing?{controller:c}:Object.freeze({version:'0.2.2'});
 }
 export function deactivate(){settingsPanel?.dispose();settingsPanel=undefined;controller?.dispose();controller=undefined;testing=false;}

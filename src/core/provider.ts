@@ -494,7 +494,7 @@ const TRANSLATION_SYSTEM = [
 const SEGMENT_TRANSLATION_SYSTEM = [
   "Translate the academic English paragraph into faithful, coherent, natural Simplified Chinese.",
   "The text is the whole canonical masked paragraph; LOCK markers stand for protected content you must not alter or reproduce. Use the paragraph and context for understanding the relationship between fragments.",
-  "The gaps list enumerates ONLY translatable prose gaps in source order. IDs may skip numbers because the host retains empty, punctuation-only and other fixed gaps exactly. Each supplied gap ID is immutable.",
+  "The gaps list enumerates ONLY translatable prose gaps in source order. IDs may skip numbers because the host retains empty, punctuation-only and other fixed gaps locally. An isolated leading definite article may be omitted locally for Chinese grammar, so do not add it to a supplied gap. Each supplied gap ID is immutable.",
   "Return one translated text per supplied gap ID. Preserve the meaning and technical claims of each gap, including negation and comparison direction. Do not move content across protected markers; choose locally appropriate Chinese phrasing with the whole paragraph in mind.",
   "Every supplied prose gap must retain meaningful prose. Do not emit a segment for any gap ID not supplied; all omitted gaps are fixed by the host.",
   "Do NOT emit any LOCK tokens, placeholders, LaTeX commands, markup, or gap IDs inside translation strings. The host reconstructs the protected markers; your output is only the translated gaps.",
@@ -532,12 +532,26 @@ function obviousUntranslated(source:string,output:string):boolean{
   const grammatical=/\b(?:the|a|an|of|to|for|in|with|and|that|which|using)\b/iu.test(ordinary);
   return predicate||grammatical&&/[.!?]\s*$/u.test(ordinary.trim());
 }
-const translatableGap=(gap:TextGap)=>/\p{L}/u.test(gap.text);
+// Chinese need not reproduce a standalone leading English definite article.
+// When followed immediately by protected atoms and remaining substantive prose,
+// its exact isolated source gap has no independent meaning to translate. Omit
+// only that narrow article locally; preserve its surrounding whitespace, all
+// LOCK tokens and every other prose gap. No model omission is inferred.
+function omittedLeadingArticle(layout:TranslationLayout):TextGap|undefined{
+  const first=layout.gaps[0];
+  return layout.locks.length>0&&/^\s*the\s*$/iu.test(first.text)&&
+    layout.gaps.slice(1).some(g=>/[A-Za-z]{3,}/u.test(g.text))?first:undefined;
+}
+function translatableGaps(layout:TranslationLayout):TextGap[]{
+  const omitted=omittedLeadingArticle(layout);
+  return layout.gaps.filter(g=>g!==omitted&&/\p{L}/u.test(g.text));
+}
+
 const lockFailure=()=>new ProviderError("SCHEMA","模型改变了锁定标记的顺序或数量；已保护原文，需要分段翻译。",undefined,undefined,'compact');
 const segmentFailure=(fallback?:'segments')=>new ProviderError("SCHEMA","分段翻译未返回完整且有效的片段；已保护锁定标记和原文。",undefined,undefined,fallback);
 const COMPACT_TRANSLATION_SYSTEM = SEGMENT_TRANSLATION_SYSTEM.replace(
-  "IDs may skip numbers because the host retains empty, punctuation-only and other fixed gaps exactly.",
-  "IDs are consecutive in this request. The host retains empty, punctuation-only and other fixed gaps exactly."
+  "IDs may skip numbers because the host retains empty, punctuation-only and other fixed gaps locally.",
+  "IDs are consecutive in this request. The host retains empty, punctuation-only and other fixed gaps locally."
 ).replace(
   '{"segments":[{"id":"g0","translation":"..."},{"id":"g3","translation":"..."}]}',
   '{"segments":[["g0","..."],["g1","..."]]}'
@@ -556,9 +570,14 @@ function restoreSegmentTranslation(data:unknown,layout:TranslationLayout,source:
        reservedMarkerSyntax(value)||!/\p{L}/u.test(value)||/\\/u.test(value))throw segmentFailure();
     translated.set(expected.get(id)!.id,value);
   }
-  const result=layout.gaps.map((gap,i)=>(translated.get(gap.id)??gap.text)+(layout.locks[i]??"")).join("");
+  const omitted=omittedLeadingArticle(layout);
+  const local=(gap:TextGap)=>gap===omitted?gap.text.replace(/the/iu,''):gap.text;
+  const render=(translated:Map<string,string>)=>layout.gaps.map((gap,i)=>(translated.get(gap.id)??local(gap))+(layout.locks[i]??"")).join("");
+  const result=render(translated);
+  // Local article omission must not turn an otherwise unchanged English echo
+  // into an apparently successful translation. Compare against local projection.
   if(!checkString(result)||!sameLockedSequence(source,result)||
-      (containsProse(stripLockedTokens(source))&&!containsProse(stripLockedTokens(result)))||obviousUntranslated(source,result))throw segmentFailure();
+      (containsProse(stripLockedTokens(source))&&!containsProse(stripLockedTokens(result)))||obviousUntranslated(omitted?render(new Map()):source,result))throw segmentFailure();
   return result;
 }
 const SENTENCE_SYSTEM=COMPACT_TRANSLATION_SYSTEM.split("\n").slice(0,-1).join("\n")+"\nTranslate each requested sentence independently and faithfully; the provided sentence IDs are immutable. For each sentence use its complete masked text and exactly the supplied gaps. Return exactly one JSON object {\"sentences\":[{\"id\":\"s0\",\"segments\":[[\"g0\",\"...\"]]}]}; every sentence and gap ID exactly once, no other keys.";
@@ -640,7 +659,7 @@ class OpenAIProvider implements TranslationProvider {
 
   private async translateSegments(safe:TranslationInput,layout:TranslationLayout,signal:AbortSignal,compact:boolean,allowFallback=false):Promise<string>{
     if(signal.aborted)throw aborted();
-    const wire=layout.gaps.filter(translatableGap).map((original,i)=>({id:compact?'g'+i:original.id,original,text:original.text}));
+    const wire=translatableGaps(layout).map((original,i)=>({id:compact?'g'+i:original.id,original,text:original.text}));
     if(!wire.length)return safe.text;
     const payload={...safe,gaps:wire.map(({id,text})=>({id,text}))};
     const data=await this.request(compact?COMPACT_TRANSLATION_SYSTEM:SEGMENT_TRANSLATION_SYSTEM,payload,signal,true);
@@ -679,7 +698,7 @@ class OpenAIProvider implements TranslationProvider {
     if(!items.length||items.length>6||new Set(items.map(i=>i.id)).size!==items.length)throw segmentFailure();
     const plans=items.map(item=>{
       const safe=translationModelInput(item.input),layout=translationLayout(safe.text);
-      const wire=layout.gaps.filter(translatableGap).map((original,i)=>({id:'g'+i,original,text:original.text}));
+      const wire=translatableGaps(layout).map((original,i)=>({id:'g'+i,original,text:original.text}));
       if(!wire.length)throw segmentFailure();
       return {id:item.id,safe,layout,wire};
     });

@@ -1,3 +1,9 @@
+# 0.2.2
+
+- 修复高锁密集段落中孤立句首英文定冠词 `The` 的中文省译兼容问题：只在后接保护标记且存在其他实义文字时本地处理，不再强制模型为该片段生成虚构文字。
+- 保持其余实义片段 ID、数值、公式、引用、空白和源码的严格校验。失败仅允许一次既有替代协议恢复，不对已命中翻译记忆的段落重复请求；原缓存、草稿、密钥及扩展身份保持不变。
+- English: fix a high-lock segmented translation edge case for an isolated leading definite article; retain strict checks for all other substantive gaps, ordered locks, stored translations, and the bounded fallback.
+
 # 0.2.1
 
 - 独立发行版：移除旧 PaperMirror 兼容运行时和导入依赖，使用官方独立数学渲染资源。
