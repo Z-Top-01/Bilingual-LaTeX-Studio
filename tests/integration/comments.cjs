@@ -57,7 +57,7 @@ async function run(){
   fs.writeFileSync(file,original,'utf8');fs.cpSync(path.join(project,'tests','fixtures','visual','assets'),path.join(workspace,'assets'),{recursive:true});
   assert.ok(tokens(original).length>=10);
   await test('actual pending-translation fallback hides all true comments while retaining visible source prose',async()=>{
-   const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
+   const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
    const api=await ext.activate();controller=api.controller;assert.ok(controller);controller.setTestProvider(provider);
    doc=await vscode.workspace.openTextDocument(vscode.Uri.file(file));await vscode.window.showTextDocument(doc,{preview:false,preserveFocus:false});
    await vscode.commands.executeCommand('bilingualStudio.open',doc.uri);
@@ -91,16 +91,16 @@ async function run(){
    await modelSafe();assert.equal(calls.length,before);
    report.environment.initialModelCalls=before;
   });
-  await test('segmented and raw Chinese editing modes hide comments; normal prose local revision preserves source comments',async()=>{
+  await test('continuous and raw Chinese editing modes hide comments; normal prose local revision preserves source comments',async()=>{
    const before=doc.getText();const n=calls.length;
    const opened=await evalW("const e=Array.from(d.querySelectorAll('#blocks .zh-text')).find(e=>visible(e)&&e.innerText.includes('The method significantly improves throughput.'));if(!e)return false;e.dispatchEvent(new d.defaultView.MouseEvent('dblclick',{bubbles:true,cancelable:true,detail:2}));return true;");
-   assert.ok(opened);await until(async()=>await evalW("return Array.from(d.querySelectorAll('#blocks .segment-editor textarea')).some(e=>visible(e)&&e.value.includes('significantly'));"),'editable prose segment');
+   assert.ok(opened);await until(async()=>await evalW("return Array.from(d.querySelectorAll('#blocks .rich-editor[contenteditable=true]')).some(e=>visible(e)&&e.textContent.includes('significantly'));"),'editable prose segment');
    await hidden('segmented-edit');
    const rawToggleVisible=await evalW("const b=Array.from(d.querySelectorAll('#blocks button')).find(e=>e.textContent.includes('\u67e5\u770b\u9501\u5b9a\u6807\u8bb0')&&visible(e));return !!b;");
    assert.equal(rawToggleVisible,false,'raw marker view is intentionally unavailable for comment-bearing block');
    await hidden('raw-locked-marker-protected');
-   assert.ok(await editValue('#blocks .segment-editor textarea','significantly ',''));
-   assert.ok(await until(()=>clickText('\u751f\u6210\u82f1\u6587\u5efa\u8bae'),'ordinary proposal action'));
+   assert.ok(await evalW("const rich=Array.from(d.querySelectorAll('#blocks .rich-editor[contenteditable=true]')).find(e=>visible(e)&&e.textContent.includes('significantly'));if(!rich)return false;const nodes=Array.from(rich.childNodes).filter(n=>n.nodeType===3);const t=nodes.find(n=>n.data.includes('significantly '));if(!t)return false;t.data=t.data.replace('significantly ','');rich.dispatchEvent(new d.defaultView.InputEvent('input',{bubbles:true}));return true;"));
+   assert.ok(await until(async()=>await clickText('\u7ed3\u675f\u7f16\u8f91')||await clickText('\u751f\u6210\u82f1\u6587\u5efa\u8bae'),'ordinary proposal action'));
    const p=await waitProposal('revise');assert.ok(p.englishBefore.includes('significantly')&&!p.englishAfter.includes('significantly'));
    await hidden('ordinary-revision-proposal');await modelSafe();
    assert.equal(calls.length,n+1,'ordinary prose revise should use one mock request');

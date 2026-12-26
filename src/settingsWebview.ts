@@ -56,8 +56,8 @@ export function getSettingsHtml(webview:vscode.Webview, extensionUri:vscode.Uri)
       </div>
       <aside class="data-notice">
         <strong>数据与费用</strong>
-        <p>启用 API 后，待翻译的论文片段及英文修订所需上下文将发送至所配置的服务商。服务商可能产生费用或保存请求数据。连接测试仅发送内置示例句，不读取当前论文。</p>
-        <label class="consent"><input type="checkbox" id="consent"><span>我了解并允许向上述接口发送翻译请求。</span></label>
+        <p>保存并启用 API 后，打开、保存论文或处理可见的未命中翻译时可自动发送请求；手动重译、修订和润色也会发送。内容包括所需论文正文、修订上下文、适用术语与写作规则；普通正文不做匿名化，API Key 仅用于认证。接收方为您选择的接口，其处理地区、保留期限及费用由服务商政策决定。连接测试只发送固定合成示例句，不读取论文。详情见随扩展发布的 PRIVACY.md。</p>
+        <label class="consent"><input type="checkbox" id="consent"><span>我已了解上述数据处理与费用，并明确同意向此接口发送自动和手动模型请求。</span></label>
       </aside>
     </fieldset>
     <fieldset class="section concurrency-section">

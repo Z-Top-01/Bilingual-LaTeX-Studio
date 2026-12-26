@@ -1,5 +1,6 @@
 # Dependencies, builds, installers and generated runtime assets
 node_modules/
+/node_modules.*/
 /dist/
 /releases/
 *.vsix
@@ -14,11 +15,8 @@ test-results/
 .npm/
 /.legacy-import-*/
 
-# Legacy is imported locally from the pinned publisher artifact, not redistributed.
-/legacy/*
-!/legacy/LICENSE.md
-!/legacy/licenses/
-!/legacy/licenses/**
+# Historical PaperMirror compatibility is not part of the Marketplace build.
+/legacy/
 
 # Real manuscripts, private evaluations, exported diagnostics and screenshots.
 /docs/

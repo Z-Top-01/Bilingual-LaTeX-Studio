@@ -3,18 +3,17 @@
 ## Requirements
 
 - Node.js **22.13.0 or newer** (Node.js 24 also supported) and npm.
-- A publisher-provided PaperMirror v1.0.3 VSIX, obtained independently. The import command verifies the exact expected SHA-256 before importing Legacy resources. The repository does not download or redistribute those assets automatically.
+- Desktop VS Code. Pinned official MathJax dependencies are verified by the build; no PaperMirror VSIX needed.
 
 From a clean clone:
 
 ```sh
 npm ci
-npm run legacy:import -- /path/to/papermirror-v1.0.3.vsix
 npm run check
 npm run build
 ```
 
-`npm run build` regenerates `package.json` from `scripts/base-manifest.json` and the imported Legacy contributions. It fails explicitly if required imported files are missing. When modifying package metadata, update the base manifest and lockfile, not only the generated manifest.
+`npm run build` verifies the pinned math resources and matching base/package manifests. When modifying package metadata, update the base manifest and lockfile as needed.
 
 ## Tests
 
@@ -23,7 +22,7 @@ npx playwright install chromium
 npm test
 ```
 
-The test command first builds the imported Legacy components, then runs synthetic unit, baseline, and browser suites. Browser tests use the pinned Playwright package and its installed Chromium when available; on Windows an installed Edge is also recognized. Set `BLS_CHROMIUM_PATH` to a compatible browser executable to override detection. Missing browsers produce explicitly marked skips; install Chromium to run the complete suite. On Linux, use `npx playwright install --with-deps chromium` if required OS packages are missing.
+The test command builds Studio and runs synthetic unit, Marketplace build, and browser suites. Browser tests use the pinned Playwright package and its installed Chromium when available; on Windows an installed Edge is also recognized. Set `BLS_CHROMIUM_PATH` to a compatible browser executable to override detection. Missing browsers produce explicitly marked skips; install Chromium to run the complete suite. On Linux, use `npx playwright install --with-deps chromium` if required OS packages are missing.
 
 ## Optional desktop integration
 
@@ -52,4 +51,4 @@ To include the opt-in installed-browser PDF smoke test in the core suite, set ST
 
 ## Public documentation screenshots
 
-After importing the pinned baseline and installing Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures (editor, visuals, API settings, side-by-side research workspace and stacked research tools). The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.
+After installing dependencies and Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures (editor, visuals, API settings, side-by-side research workspace and stacked research tools). The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.

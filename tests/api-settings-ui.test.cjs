@@ -24,6 +24,7 @@ test('settings panel static form is non-modal, strict CSP and password masked',(
   assert.match(page,/form-action 'none'/);
   assert.match(page,/id="api-key" name="apiKey" type="password"/);
   assert.match(page,/id="settings-form"/);
+  for(const term of ["\u81ea\u52a8\u53d1\u9001\u8bf7\u6c42","\u624b\u52a8\u91cd\u8bd1\u3001\u4fee\u8ba2\u548c\u6da6\u8272","\u9002\u7528\u672f\u8bed\u4e0e\u5199\u4f5c\u89c4\u5219","\u4e0d\u505a\u533f\u540d\u5316","API Key \u4ec5\u7528\u4e8e\u8ba4\u8bc1","\u5904\u7406\u5730\u533a\u3001\u4fdd\u7559\u671f\u9650\u53ca\u8d39\u7528","\u56fa\u5b9a\u5408\u6210\u793a\u4f8b\u53e5","PRIVACY.md"])assert.ok(page.includes(term), 'consent notice is missing '+term);
   assert.match(page,/api-settings\.js/);
 });
 
@@ -235,6 +236,7 @@ test('settings host persists concurrency without touching provider mode, credent
   if(name==='vscode')return vs;
   if(name==='../core/provider')return {ProviderError:FakeProviderError,createProvider:()=>{createdProviders++;throw Error('should not be called on concurrency-only save');}};
   if(name==='./secrets')return {secretForEndpoint:()=> 'fixture-id'};
+  if(name==='./endpointConsent')return {endpointConsentId:()=> 'fixture-id',EndpointConsent:class{async isAuthorized(){return false;}async authorize(...x){consentUpdates.push(['authorize',...x]);}async revoke(){consentUpdates.push(['revoke']);}}};
   if(name==='../settingsWebview')return {getSettingsHtml:()=>''};
   if(name==='./diagnostics')return {};
   if(name==='./usage'||name==='./translationLimiter')return {};
@@ -242,7 +244,7 @@ test('settings host persists concurrency without touching provider mode, credent
  };
  const mod={exports:{}};vm.runInNewContext(js,{module:mod,exports:mod.exports,require:mockRequire,URL,AbortController,Date});
  const Host=mod.exports.ApiSettingsPanel;
- const h=new Host({extensionUri:'fixture',secrets:{get:async()=>undefined,store:async(...x)=>stored.push(x)},globalState:{get:()=>undefined,update:async(...x)=>consentUpdates.push(x)}});
+ const h=new Host({extensionUri:'fixture',globalStorageUri:{fsPath:'synthetic-fixture'},secrets:{get:async()=>undefined,store:async(...x)=>stored.push(x)},globalState:{get:()=>undefined,update:async(...x)=>consentUpdates.push(x)}});
  h.open();
  const data={type:'saveSettings',mode:'openai',baseUrl:config.baseUrl,model:config.model,timeoutMs:60000,apiKey:'',consent:false,translationConcurrency:45};
  await h.receive(panel,{...data});
@@ -260,5 +262,6 @@ test('settings host persists concurrency without touching provider mode, credent
  await h.receive(panel,{...data,mode:'mock',translationConcurrency:1});
  assert.deepEqual(updates.at(-1),['translationConcurrency',1,1]);
  assert.equal(output.at(-1).snapshot.mode,'mock');
+ assert.deepEqual(consentUpdates,[]);
  assert.equal(createdProviders,0);
 });

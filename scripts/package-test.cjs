@@ -1,0 +1,11 @@
+const fs=require('node:fs');const path=require('node:path');const {execFileSync}=require('node:child_process');
+const root=path.resolve(__dirname,'..');
+execFileSync(process.execPath,[path.join(__dirname,'build.cjs'),'--test-build'],{cwd:root,stdio:'inherit'});
+const target=path.join(root,'.test-runtime','marketplace-test-extension');
+const pkg=JSON.parse(fs.readFileSync(path.join(target,'package.json'),'utf8'));
+if(pkg.publisher!=='bls-test-only'||pkg.name!=='bilingual-latex-studio-test-only'||pkg.scripts||!pkg.displayName.startsWith('[TEST ONLY]'))throw Error('Refusing to package an unmarked test extension');
+const vscePackage=require.resolve('@vscode/vsce/package.json');const vsce=JSON.parse(fs.readFileSync(vscePackage,'utf8'));
+const bin=path.resolve(path.dirname(vscePackage),typeof vsce.bin==='string'?vsce.bin:vsce.bin.vsce);
+const out=path.join(root,'releases','bilingual-latex-studio-'+pkg.version+'-TEST-ONLY.vsix');
+execFileSync(process.execPath,[bin,'package','--no-dependencies','--allow-missing-repository','--githubBranch','main','--out',out],{cwd:target,stdio:'inherit'});
+console.log('TEST ONLY VSIX (not publishable under the production ID): '+out);

@@ -1,17 +1,29 @@
-# Third-party sources and license scope
+# Third-party notices / 第三方授权声明
 
-Bilingual LaTeX Studio is an independently developed bilingual editing and safety layer, with a local **PaperMirror compatibility baseline**. The Studio-authored code is offered under [MIT](LICENSE). Original third-party material is governed by its own license, not relicensed by this repository.
+This release contains independently authored Studio code under [MIT](LICENSE), the original project logo and synthetic demonstration assets, plus a small independently sourced mathematical-rendering distribution. Third-party materials remain under their own licenses; the root MIT license does not relicense them.
 
-## Pinned local import (not distributed in this Git repository)
+## Redistributed mathematical rendering assets
 
-- Upstream: [PaperMirror v1.0.3](https://github.com/yangkaixin233/PaperMirror/releases/tag/v1.0.3), publisher `papermirror`.
-- Official asset: [`papermirror-vscode-1.0.3.vsix`](https://github.com/yangkaixin233/PaperMirror/releases/download/v1.0.3/papermirror-vscode-1.0.3.vsix) (19,956,758 bytes).
-- SHA-256: `f4ddc15ef7d4d10ef2f8085bc4c25cb388c452a3e918212005ba477ebd456a1e`.
-- Original JavaScript bundle SHA-256: `e3c5107aee484d857ba3a505f6178e3bfbd21bcb1be1827ac421fd974dbd1d89`.
-- Upstream MIT copyright: **Copyright (c) 2026 PaperMirror contributors**, reproduced without alteration in [legacy/LICENSE.md](legacy/LICENSE.md).
+The following files are copied unchanged into `media/vendor/` from the official npm release archives. The build verifies the exact SHA-256 bytes and inventory with `node scripts/vendor-mathjax.cjs --verify`. Normal builds need no asset download.
 
-`npm run legacy:import -- <path-to-verified-vsix>` checks the exact official asset hash, extracts the original runtime resources and reconstructs the publisher's readable bundled JavaScript regions. This does not recover unpublished TypeScript or claim ownership of the original implementation. The Legacy preview's namespace is isolated by the separate deterministic build script. Imported and generated files, bundled dependencies, fonts and VSIX files are deliberately ignored by Git.
+| Upstream | Pinned version | Distributed files | License |
+| --- | --- | --- | --- |
+| [MathJax](https://www.npmjs.com/package/mathjax/v/4.1.2) | 4.1.2 | `tex-svg-nofont.js`, `input/tex/extensions/color.js`, original `package.json`, `LICENSE` | Apache License 2.0 |
+| [MathJax TeX font](https://www.npmjs.com/package/@mathjax/mathjax-tex-font/v/4.1.2) | 4.1.2 | `svg.js`, original `package.json`; additional OFL text and font notices | Apache License 2.0 for JS; SIL Open Font License 1.1 for the underlying TeX glyph shapes |
 
-The upstream release declares MathJax 4.1.2 and @mathjax/mathjax-newcm-font 4.1.2 under Apache-2.0, and bundles an Undici dependency declared as `^6.28.0` under MIT. The repository retains reference license texts under [legacy/licenses/](legacy/licenses/). Underlying NewComputerModern fonts have multiple upstream license/exception terms; the precise source version of each transformed glyph, resolved bundled dependency version, and all downstream notices are not fully established by the release. Those notices are retained for attribution, **not** an assertion that every third-party binary can be redistributed without further checks. The local import procedure avoids rehosting those bundled resources in this source repository. Before distributing a built VSIX or vendoring the imported runtime, complete the applicable third-party dependency, font and notice review.
+Official distribution archives and SHA-512 integrities:
 
-The official journal template used in optional local integration tests is not distributed by this project. Synthetic demos and fixtures are included for reproducible testing; never place real manuscripts or private service credentials in public fixtures.
+- [mathjax-4.1.2.tgz](https://registry.npmjs.org/mathjax/-/mathjax-4.1.2.tgz): `sha512-EQDS8xBpVg179BXoLeZ9JlwUFftOC5qylw20UlAMDhrTuooENigOocY79aNkkFSyvj/AST/89ZAo12+r5bPI4w==`.
+- [mathjax-tex-font-4.1.2.tgz](https://registry.npmjs.org/@mathjax/mathjax-tex-font/-/mathjax-tex-font-4.1.2.tgz): `sha512-rcwIGf9OEJoC1E3SAATvcWAhYadDqsdqpTYjeTA8zfFWHsue386qgV4o7WAM9ZVOgGBrNC2Wy+tCr/Yw1Nz3jw==`.
+
+- Full [Apache-2.0 license](media/vendor/mathjax/LICENSE) applies to the MathJax JavaScript packages. Official releases are not obfuscated by this project; their distribution component files are copied byte-for-byte.
+- [OFL 1.1](media/vendor/mathjax-tex-font/OFL-1.1.txt) and [font copyright / Reserved Font Name notices](media/vendor/mathjax-tex-font/FONT-NOTICES.txt) accompany the MathJax TeX glyphs. The supplementary notices preserve the historical font name records from the official MathJax 3.2.2 distribution (the old WOFF font files are not included). See the [MathJax maintainer clarification](https://github.com/mathjax/MathJax/issues/1856) and [MathJax font documentation](https://docs.mathjax.org/en/stable/output/fonts.html).
+- No New Computer Modern font, imported PaperMirror component, or separately distributed legacy Undici bundle is included. There are no runtime npm dependencies other than the pinned, audited math components; build and testing tools are not packaged.
+
+Contributors can explicitly reproduce the two official assets using `node scripts/vendor-mathjax.cjs --refresh`, which checks both archive integrity and the exact expected file digests. The checked-in full licenses and notices are retained. The rest of the build uses the pinned `package-lock.json`.
+
+## Historical compatibility and acknowledgments
+
+[PaperMirror](https://github.com/yangkaixin233/PaperMirror) inspired the early bilingual reading workflow. The separate local legacy baseline used by versions through v0.2.0 is no longer imported, bundled or activated in the Marketplace edition. The historical source tags and corresponding [original MIT notice](https://github.com/Z-Top-01/Bilingual-LaTeX-Studio/blob/v0.2.0/legacy/LICENSE.md) remain available. Studio does not claim authorship of upstream third-party code. The original logo is the Studio project's own brand, not Microsoft's or PaperMirror's.
+
+The optional publisher-specific journal template examples are not redistributed; all packaged demo manuscripts, graphs and screenshots are synthetic. Optional external Poppler and desktop browser executables are not bundled and retain their separate licenses.

@@ -35,9 +35,9 @@ async function run(){
  try{
   report.environment.vsixSha256=crypto.createHash('sha256').update(fs.readFileSync(process.env.BLS_TEST_VSIX)).digest('hex');
   await test('real installed 0.1.6 opens native reading Webview with mock synthetic six-mode math',async()=>{
-   const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));
+   const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));
    const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
-   const api=await ext.activate();controller=api.controller;assert.ok(controller);
+   assert.ok(fs.existsSync(path.join(ext.extensionPath,'media/vendor/mathjax/tex-svg-nofont.js')),'self-contained MathJax runtime missing');assert.ok(fs.existsSync(path.join(ext.extensionPath,'media/vendor/mathjax-tex-font/svg.js')),'self-contained MathJax font resources missing');assert.ok(fs.existsSync(path.join(ext.extensionPath,'media/vendor/mathjax/input/tex/extensions/color.js')),'self-contained MathJax color extension missing');assert.ok(!fs.existsSync(path.join(ext.extensionPath,'legacy')),'Marketplace candidate contains Legacy tree');report.environment.selfContainedMathJax=true;const api=await ext.activate();controller=api.controller;assert.ok(controller);
    controller.setTestProvider({async translate(input){requestCount++;return 'Synthetic mirror '+input.text;},async revise(){throw Error('Reading test must not request revision');}});
    const file=path.join(workspace,'reading.tex');
    const latex=String.raw`\documentclass{article}
@@ -68,10 +68,10 @@ T=3x
   });
   if(!cdp||!controller)throw Error('reading Webview infrastructure unavailable');
   await test('actual packaged MathJax emits visible SVG for all six delimiter/environment formulas, no raw fallback',async()=>{
-   const math=await until(async()=>{const a=await evaluate("return Array.from(d.querySelectorAll('#blocks .math[data-math-rendered]')).filter(visible).map(e=>({render:e.dataset.mathRendered,svg:!!e.querySelector('mjx-container svg'),error:!!e.querySelector('[data-mjx-error]'),display:e.classList.contains('display-math'),title:e.title,text:e.textContent||''}));");return a?.length>=6&&a.every(x=>x.render!=='pending')&&a;},'all six MathJax SVG containers',25000);
+   const math=await until(async()=>{const a=await evaluate("return Array.from(d.querySelectorAll('#blocks .math[data-math-rendered]')).filter(visible).map(e=>({render:e.dataset.mathRendered,svg:!!e.querySelector('mjx-container svg'),error:!!e.querySelector('[data-mjx-error]'),display:e.classList.contains('display-math'),title:e.title,copy:e.dataset.copyText||'',text:e.textContent||''}));");return a?.length>=6&&a.every(x=>x.render!=='pending')&&a;},'all six MathJax SVG containers',25000);
    assert.equal(math.length,6);for(const m of math){assert.equal(m.render,'true',m.title);assert.ok(m.svg&&!m.error,'missing or invalid SVG '+m.title);assert.ok(!/\\\(|\\\[|\$\$|\\begin\{equation\}/.test(m.text),'raw formula fallback visible');}
    assert.equal(math.filter(x=>x.display).length,3);
-   for(const expected of ['M_1(q)=2qhds','q=16{,}384','64','P=2q','R=\\frac{1}{2}','T=3x'])assert.ok(math.some(x=>x.title.includes(expected)),'missing rendered formula '+expected);
+   for(const expected of ['M_1(q)=2qhds','q=16{,}384','64','P=2q','R=\\frac{1}{2}','T=3x'])assert.ok(math.some(x=>(x.title+' '+x.copy).includes(expected)),'missing rendered formula '+expected);
    report.environment.renderedFormulas=math.map(x=>({svg:x.svg,display:x.display,render:x.render}));
   });
   await test('default reading hides readonly diagnostic structures and source; explicit diagnostic toggle re-exposes',async()=>{
@@ -84,12 +84,12 @@ T=3x
    assert.ok(revealed);
    assert.ok(await evaluate("const e=d.querySelector('#show-diagnostics');e.click();return !e.checked;"));
   });
-  await test('double-click actual inline rendered formula opens only dedicated local formula editor with zero model calls',async()=>{
+  await test('double-click actual inline rendered formula opens one anchored local formula editor in continuous paragraph, zero model calls',async()=>{
    const initial=requestCount;
-   const clicked=await evaluate("const f=Array.from(d.querySelectorAll('#blocks .editable-formula')).find(e=>e.title.includes('M_1(q)=2qhds'));if(!f||!visible(f))return false;const svg=f.querySelector('svg');(svg||f).dispatchEvent(new d.defaultView.MouseEvent('dblclick',{bubbles:true,cancelable:true,detail:2}));return true;");
+   const clicked=await evaluate("const f=Array.from(d.querySelectorAll('#blocks .reading-inline-target[data-inline-target]')).find(e=>visible(e)&&Array.from(e.querySelectorAll('.math')).some(m=>(m.dataset.copyText||m.title||'').includes('M_1(q)=2qhds')));if(!f)return false;const svg=f.querySelector('svg');(svg||f).dispatchEvent(new d.defaultView.MouseEvent('dblclick',{bubbles:true,cancelable:true,detail:2}));return true;");
    assert.ok(clicked,'editable inline formula not found');
-   const panel=await until(async()=>{const r=await evaluate("const b=Array.from(d.querySelectorAll('#blocks textarea')).filter(visible);return b.some(e=>e.value==='M_1(q)=2qhds')&&{formulaEditors:b.filter(e=>e.value==='M_1(q)=2qhds').length,ordinaryEditors:b.filter(e=>e.classList.contains('zh-edit')||e.closest('.segment-editor')).length};");return r;},'dedicated inline formula editor');
-   assert.equal(panel.formulaEditors,1);assert.equal(panel.ordinaryEditors,0);
+   const panel=await until(async()=>{const r=await evaluate("const b=Array.from(d.querySelectorAll('#blocks textarea')).filter(visible);return b.some(e=>e.value==='M_1(q)=2qhds')&&{formulaEditors:b.filter(e=>e.value==='M_1(q)=2qhds'&&e.classList.contains('inline-atom-input')).length,ordinaryEditors:b.filter(e=>e.classList.contains('zh-edit')||e.closest('.segment-editor')).length,richEditors:Array.from(d.querySelectorAll('#blocks .rich-editor[contenteditable=true]')).filter(visible).length};");return r;},'dedicated inline formula editor');
+   assert.equal(panel.formulaEditors,1);assert.equal(panel.ordinaryEditors,0);assert.equal(panel.richEditors,1);
    assert.equal(requestCount,initial,'opening formula editor called model');
    assert.equal(doc.isDirty,false,'opening formula editor wrote source');
    assert.ok(doc.getText().includes(String.raw`\(M_1(q)=2qhds\)`));

@@ -4,10 +4,10 @@ import { secretForEndpoint } from './host/secrets';
 import { ApiSettingsPanel } from './host/apiSettings';
 import { Diagnostics } from './host/diagnostics';
 let controller:StudioController|undefined;
-let legacy:any;
 let settingsPanel:ApiSettingsPanel|undefined;
+declare const __BLS_TEST_BUILD__:boolean;
 let testing=false;
-export function controllerForTests(){return testing?controller:undefined;}
+export function controllerForTests(){return typeof __BLS_TEST_BUILD__!=='undefined'&&__BLS_TEST_BUILD__&&testing?controller:undefined;}
 function currentSecret(){return secretForEndpoint(vscode.workspace.getConfiguration('bilingualStudio').get('baseUrl','https://api.openai.com/v1'));}
 async function activeDoc(controller:StudioController,project=false,resource?:vscode.Uri){
   const isTex=(d:vscode.TextDocument|undefined)=>Boolean(d&&d.uri.scheme==='file'&&/\.tex$/i.test(d.uri.fsPath)&&!d.isUntitled);
@@ -31,7 +31,8 @@ async function activeDoc(controller:StudioController,project=false,resource?:vsc
   }catch(e){await vscode.window.showErrorMessage(e instanceof Error?e.message:'无法打开中文镜像');}
 }
 export async function activate(context:vscode.ExtensionContext){
-  testing=context.extensionMode===vscode.ExtensionMode.Test||Boolean(process.env.BLS_TEST_WORKSPACE&&process.env.BLS_TEST_REPORT&&process.env.BLS_TEST_PROJECT);
+  if(!vscode.workspace.isTrusted)return Object.freeze({version:'0.2.1'});
+  testing=typeof __BLS_TEST_BUILD__!=='undefined'&&__BLS_TEST_BUILD__&&(context.extensionMode===vscode.ExtensionMode.Test||Boolean(process.env.BLS_TEST_WORKSPACE&&process.env.BLS_TEST_REPORT&&process.env.BLS_TEST_PROJECT));
   const diagnosticChannel=vscode.window.createOutputChannel('Bilingual LaTeX Studio · API 诊断',{log:true});
   const diagnostics=new Diagnostics(diagnosticChannel);
   controller=new StudioController(context,diagnostics);await controller.init();
@@ -57,8 +58,6 @@ export async function activate(context:vscode.ExtensionContext){
     vscode.commands.registerCommand('bilingualStudio.moveWindow',()=>c.movePanelToWindow()),
     vscode.window.registerWebviewPanelSerializer('bilingualStudio.mirror',{async deserializeWebviewPanel(panel){c.restorePanel(panel);}})
   );
-  try{legacy=require('../legacy/dist/extension.js');legacy.activate(context);}
-  catch(e){console.warn('Legacy PaperMirror reference mode not available',e instanceof Error?e.name:'unknown');}
-  return testing?{controller:c}:Object.freeze({version:'0.2.0'});
+  return testing?{controller:c}:Object.freeze({version:'0.2.1'});
 }
-export function deactivate(){settingsPanel?.dispose();settingsPanel=undefined;controller?.dispose();controller=undefined;testing=false;try{legacy?.deactivate?.();}catch{}}
+export function deactivate(){settingsPanel?.dispose();settingsPanel=undefined;controller?.dispose();controller=undefined;testing=false;}

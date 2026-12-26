@@ -48,7 +48,7 @@ const server=http.createServer((req,res)=>{
  let target;
  try{
   const rel=decodeURIComponent(String(req.url||'').split('?')[0]).replace(/^\//,'');
-  const prefix=rel.startsWith('media/')?'media':rel.startsWith('legacy/media/vendor/')?'legacy/media/vendor':undefined;
+  const prefix=rel.startsWith('media/')?'media':undefined;
   if(!prefix||/[\\\u0000-\u001f\u007f]/u.test(rel)||rel.split('/').some(part=>part==='..'||part==='.'))throw Error('Invalid asset path');
   const expected=path.resolve(fs.realpathSync(ROOT),prefix),allowed=fs.realpathSync(path.join(ROOT,prefix));
   if(path.relative(expected,allowed)!=='')throw Error('Unexpected asset root');
@@ -94,7 +94,7 @@ const table=block('table','table','Synthetic table','',{editable:false,status:'r
 async function send(page,message){await page.evaluate(m=>window.dispatchEvent(new MessageEvent('message',{data:m})),message);}
 async function main(){
  fs.mkdirSync(OUT,{recursive:true});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
- for(const attempted of ['/media/%2e%2e/README.md','/media/%5c..%5cREADME.md','/media/%zz','/legacy/media/vendor/%2e%2e/README.md']){
+ for(const attempted of ['/media/%2e%2e/README.md','/media/%5c..%5cREADME.md','/media/%zz','/media/vendor/%2e%2e/README.md']){
   const status=await new Promise((resolve,reject)=>http.get(origin,{path:attempted},res=>{res.resume();res.on('end',()=>resolve(res.statusCode));}).on('error',reject));
   assert.equal(status,404,'asset server must reject traversal or malformed encoding');
  }
@@ -108,6 +108,7 @@ async function main(){
   return page;
  }
  try{
+  if(process.env.BLS_SCREENSHOT_SETTINGS_ONLY!=='1'){
   const editor=await open('/studio',{width:1120,height:840});
   await send(editor,snapshot([paperTitle,author,affiliation,abstract,heading,paragraph,nextStep,illustrationNote]));
   await editor.waitForFunction(()=>document.querySelectorAll('#blocks .math[data-math-rendered="true"]').length===2);
@@ -156,6 +157,7 @@ async function main(){
   await workspace.mouse.move(1420,20);
   await workspace.screenshot({path:path.join(OUT,'research-tools.png'),animations:'disabled'});
   await workspace.close();
+  }
 
   const settings=await open('/settings',{width:1120,height:960});
   await send(settings,{type:'settingsSnapshot',mode:'openai',baseUrl:'https://api.example.invalid/v1',model:'demo-model',timeoutMs:60000,translationConcurrency:30,hasKey:false,consent:false});
@@ -167,7 +169,7 @@ async function main(){
   await settings.screenshot({path:path.join(OUT,'api-settings.png'),animations:'disabled',fullPage:true});
   await settings.close();
   assert.deepEqual(outside,[],'Public screenshots must not request network resources');
-  console.log('Created five screenshots in public-assets (synthetic fixtures only; no outbound requests).');
+  console.log((process.env.BLS_SCREENSHOT_SETTINGS_ONLY==='1'?'Created settings screenshot':'Created five screenshots')+' in public-assets (synthetic fixtures only; no outbound requests).');
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

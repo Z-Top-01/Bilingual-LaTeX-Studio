@@ -34,6 +34,8 @@ const report = path.join(dir,'result.json');
 const log = path.join(dir,'code.log');
 let developmentPath = project;
 const vsix=process.env.BLS_TEST_VSIX;
+const testManifest=process.env.BLS_TEST_MANIFEST||(vsix&&/-TEST-ONLY\.vsix$/i.test(vsix)?path.join(project,'.test-runtime','marketplace-test-extension','package.json'):undefined);
+if(testManifest&&!fs.existsSync(testManifest))throw Error('Missing test-only manifest; set BLS_TEST_MANIFEST');
 const securityOnly=process.env.BLS_SECURITY_ONLY==='1';
 const toolbarOnly=process.env.BLS_TOOLBAR_ONLY==='1';
 const settingsOnly=process.env.BLS_SETTINGS_ONLY==='1';
@@ -48,6 +50,8 @@ const concurrencyOnly=process.env.BLS_CONCURRENCY_ONLY==='1';
 const r22Only=process.env.BLS_R22_ONLY==='1';
 const mixedOnly=process.env.BLS_MIXED_ONLY==='1';
 const researchOnly=process.env.BLS_RESEARCH_ONLY==='1';
+const consentOnly=process.env.BLS_CONSENT_ONLY==='1';
+if(consentOnly&&!testManifest)throw Error('Use the isolated TEST-ONLY VSIX for consent regression');
 if(researchOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for research workflow test');
 if(mixedOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for mixed edit test');
 if(settingsOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for settings integration test');
@@ -87,7 +91,7 @@ const args = [
   '--skip-release-notes', '--disable-workspace-trust',
   '--user-data-dir=' + ud, '--extensions-dir=' + ed,
   '--extensionDevelopmentPath=' + developmentPath,
-  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':researchOnly?'research.cjs':'run.cjs')
+  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':researchOnly?'research.cjs':consentOnly?'consent.cjs':'run.cjs')
 ];
 let cdpPort;
 if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly){
@@ -101,10 +105,13 @@ const logStream = fs.createWriteStream(log);
 const childEnvironment={...process.env,BLS_TEST_WORKSPACE:workspace,BLS_TEST_REPORT:report,
   BLS_TEST_PROJECT:project,BLS_TEST_INSTALLED:vsix?'1':'0',BLS_TEST_FLOATING:process.env.BLS_TEST_FLOATING||'0'};
 if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly)childEnvironment.BLS_TEST_CDP_PORT=String(cdpPort);
+if(testManifest)childEnvironment.BLS_TEST_MANIFEST=testManifest;
 if(securityOnly){
+  if(testManifest)throw Error('Security smoke must use production VSIX, not test-only artifact');
   for(const name of Object.keys(childEnvironment))if(name.startsWith('BLS_TEST_'))delete childEnvironment[name];
   childEnvironment.BLS_SECURITY_REPORT=report;
   childEnvironment.BLS_SECURITY_PROJECT=project;
+  childEnvironment.BLS_SECURITY_TEMP=dir;
 }
 const child = spawn(exe,args,{
   env:childEnvironment,

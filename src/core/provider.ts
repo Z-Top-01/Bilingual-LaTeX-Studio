@@ -584,7 +584,7 @@ const REVISION_SYSTEM = [
 class OpenAIProvider implements TranslationProvider {
   private readonly config: ProviderConfig;
   private readonly url: URL;
-  constructor(config: ProviderConfig, private readonly fetcher: typeof fetch,private readonly usage?:ProviderUsageObserver) {
+  constructor(config: ProviderConfig, private readonly fetcher: typeof fetch,private readonly usage?:ProviderUsageObserver,private readonly authorizeRequest?:()=>Promise<void>) {
     // Clone mutable user configuration before queuing operations.
     this.config = { ...config, glossary: { ...config.glossary }, styleRules: [...(config.styleRules ?? [])] };
     this.url = endpoint(this.config);
@@ -618,6 +618,8 @@ class OpenAIProvider implements TranslationProvider {
       }
       if (this.config.jsonMode ?? qwenFlash) body.response_format = { type: "json_object" };
       // Never follow redirects that could disperse secret-bearing requests or manuscript text.
+      if(linked.aborted)throw aborted();
+      if(this.authorizeRequest)await this.authorizeRequest();
       if(linked.aborted)throw aborted();
       dispatched=true;notify({attemptId,phase,stage:"start"});
       const response = await this.fetcher(this.url, {
@@ -853,7 +855,7 @@ class MockProvider implements TranslationProvider {
 }
 
 /** Optional injected fetch is solely a host/test dependency; no network is made on creation. */
-export function createProvider(config: ProviderConfig, fetcher: typeof fetch = fetch,usage?:ProviderUsageObserver): TranslationProvider {
+export function createProvider(config: ProviderConfig, fetcher: typeof fetch = fetch,usage?:ProviderUsageObserver,authorizeRequest?:()=>Promise<void>): TranslationProvider {
   if (!Number.isFinite(config.timeoutMs) || config.timeoutMs <= 0 || config.timeoutMs > 600_000) {
     configError("超时设置必须大于 0 且不超过 600000 ms。");
   }
@@ -863,7 +865,7 @@ export function createProvider(config: ProviderConfig, fetcher: typeof fetch = f
     return new MockProvider({ ...config });
   }
   if (config.mode !== "openai") configError("未知模型模式。");
-  return new OpenAIProvider(config, fetcher,usage);
+  return new OpenAIProvider(config, fetcher,usage,authorizeRequest);
 }
 
 

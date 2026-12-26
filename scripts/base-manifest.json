@@ -1,9 +1,9 @@
 {
   "name": "bilingual-latex-studio",
   "displayName": "Bilingual LaTeX Studio 双语科研写作",
-  "description": "Safety-first bilingual academic LaTeX writing bridge with native VS Code floating preview.",
-  "version": "0.2.0",
-  "publisher": "local-research",
+  "description": "Editable bilingual LaTeX. Mock offline. With endpoint consent, opening/saving or manual actions send needed prose/context, glossary/style and auth key to your chosen model; prose is not anonymized. Recipient, location, retention and fees depend on provider; no publisher collection/telemetry. Local memory retained indefinitely (manual removal). Optional PDF uses local Poppler/browser. See README/Privacy.",
+  "version": "0.2.1",
+  "publisher": "Z-Top-01",
   "icon": "public-assets/logo.png",
   "license": "MIT",
   "engines": {
@@ -34,12 +34,13 @@
   "scripts": {
     "build": "node scripts/build.cjs",
     "check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts && node --test tests/legacy-baseline.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
-    "package": "vsce package --no-dependencies --allow-missing-repository --githubBranch main --out releases/bilingual-latex-studio-0.2.0.vsix",
+    "test": "node --import tsx --test tests/*.test.ts && node --test tests/marketplace-build.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
+    "package": "vsce package --no-dependencies --allow-missing-repository --githubBranch main --out releases/bilingual-latex-studio-0.2.1.vsix",
     "test:integration": "node scripts/test-integration.cjs",
-    "build:legacy": "node scripts/recover-legacy-build.cjs",
     "pretest": "npm run build",
-    "legacy:import": "node scripts/import-legacy.cjs"
+    "vscode:prepublish": "npm run build",
+    "build:test": "node scripts/build.cjs --test-build",
+    "package:test": "node scripts/package-test.cjs"
   },
   "contributes": {
     "commands": [
@@ -95,26 +96,27 @@
           ],
           "default": "mock",
           "description": "mock 不联网，仅用于合成样例演示；openai 使用用户配置的模型 API。",
-          "scope": "machine"
+          "scope": "application"
         },
         "bilingualStudio.baseUrl": {
           "type": "string",
           "default": "https://api.openai.com/v1",
           "description": "OpenAI-compatible Base URL，不包含 chat/completions。",
-          "scope": "machine"
+          "scope": "application"
         },
         "bilingualStudio.model": {
           "type": "string",
           "default": "",
           "description": "模型名称；由用户配置。",
-          "scope": "machine"
+          "scope": "application"
         },
         "bilingualStudio.timeoutMs": {
           "type": "number",
           "minimum": 1000,
           "maximum": 300000,
           "default": 60000,
-          "description": "翻译超时（毫秒）。"
+          "description": "翻译超时（毫秒）。",
+          "scope": "application"
         },
         "bilingualStudio.translationConcurrency": {
           "type": "integer",
@@ -157,7 +159,8 @@
         "bilingualStudio.autoWriteback": {
           "type": "boolean",
           "default": false,
-          "description": "仅允许安全、明确的普通文字改动自动回写；默认关闭。"
+          "description": "Deprecated startup preference: public edition always requires confirmation at startup; session-only auto mode requires a separate warning confirmation.",
+          "scope": "application"
         },
         "bilingualStudio.offlineMode": {
           "type": "boolean",
@@ -224,5 +227,10 @@
     "virtualWorkspaces": {
       "supported": false
     }
-  }
+  },
+  "galleryBanner": {
+    "color": "#E9F3F5",
+    "theme": "light"
+  },
+  "pricing": "Free"
 }

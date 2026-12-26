@@ -83,7 +83,7 @@ async function run(){
   try{
     fs.writeFileSync(file,original,'utf8');
     await test('figure/table never translate, visual-only refresh/selection also makes zero provider calls',async()=>{
-      const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));
+      const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));
       const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);
       const api=await ext.activate();
       controller=api?.controller||require(path.join(ext.extensionPath,pkg.main)).controllerForTests?.();assert.ok(controller);
@@ -106,9 +106,9 @@ async function run(){
       await delay(1200);noCalls();
     });
     if(!controller||!doc)throw Error('Missing isolated controller');
-    await test('cell review explicit in auto mode; draft restores, idempotent confirm and exact one Undo',async()=>{
+    await test('cell review explicit in confirmation mode; draft restores, idempotent confirm and exact one Undo',async()=>{
       await reset();const hit=locate();
-      await send('setMode',{mode:'auto'});
+      assert.equal((await Promise.resolve(controller.snapshot())).mode,'confirm','startup must require explicit confirmation');
       const pending=await begin(hit,'56.78');
       assert.equal(doc.getText(),original);
       assert.equal(pending.status,'review');assert.equal(pending.draftKind,'table');

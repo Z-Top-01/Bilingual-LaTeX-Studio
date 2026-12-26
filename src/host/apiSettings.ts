@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { createProvider, ProviderConfig, ProviderError } from '../core/provider';
 import { secretForEndpoint } from './secrets';
+import { EndpointConsent,endpointConsentId } from './endpointConsent';
 import { getSettingsHtml } from '../settingsWebview';
 import { Diagnostics } from './diagnostics';
 import { UsageStore } from './usage';
@@ -15,7 +16,6 @@ function validConcurrency(value:unknown):value is number{return typeof value==='
 function configuredConcurrency(config:vscode.WorkspaceConfiguration):number{const v=config.get<unknown>('translationConcurrency',DEFAULT_CONCURRENCY);return validConcurrency(v)?v:DEFAULT_CONCURRENCY;}
 const CONSENT_KEY='bilingualStudio.apiSettings.authorizedEndpoint';
 class SettingsInputError extends Error {}
-function endpointIdentity(value:string):string {try {const u=new URL(value.trim());return u.origin+u.pathname.replace(/\/+$/,'');}catch{return '';}}
 function isLoopback(value:string):boolean {try{return ['localhost','127.0.0.1','[::1]'].includes(new URL(value).hostname);}catch{return false;}}
 /** Fixed editor tab: no QuickInput, no modal, no secret in Webview state/config. */
 export class ApiSettingsPanel implements vscode.Disposable {
@@ -39,12 +39,7 @@ export class ApiSettingsPanel implements vscode.Disposable {
     const baseUrl=config.get<string>('baseUrl',DEFAULT_URL);
     const hasKey=Boolean(await this.context.secrets.get(secretForEndpoint(baseUrl)));
     const mode=config.get<'mock'|'openai'>('providerMode','mock');
-    const savedConsent=this.context.globalState.get<string>(CONSENT_KEY);
-    const endpoint=endpointIdentity(baseUrl);
-    // Older releases saved an explicit enable operation but no consent record. Only
-    // restore a migrated authorization when the enabled endpoint has its own saved
-    // secret (or is loopback). A missing remote key still requires user action.
-    const consent=mode==='openai'&&!!endpoint&&(savedConsent===endpoint||(savedConsent===undefined&&(hasKey||isLoopback(baseUrl))));
+    const consent=mode==='openai'&&await new EndpointConsent(this.context.globalStorageUri.fsPath).isAuthorized(baseUrl);
     return {type:'settingsSnapshot',mode,baseUrl,model:config.get<string>('model',''),timeoutMs:config.get<number>('timeoutMs',60000),translationConcurrency:configuredConcurrency(config),hasKey,consent};
   }
   private parsed(message:Record<string,unknown>):SettingsInput{
@@ -71,7 +66,9 @@ export class ApiSettingsPanel implements vscode.Disposable {
   }
   private async write(input:SettingsInput,cfg:ProviderConfig){
     const config=vscode.workspace.getConfiguration(SECTION);
+    const grants=new EndpointConsent(this.context.globalStorageUri.fsPath);
     if(input.mode==='mock'){
+      await grants.revoke();
       await config.update('translationConcurrency',input.translationConcurrency,vscode.ConfigurationTarget.Global);
       if(config.get('providerMode','mock')!=='mock')await config.update('providerMode','mock',vscode.ConfigurationTarget.Global);
       await this.context.globalState.update(CONSENT_KEY,undefined);
@@ -91,7 +88,8 @@ export class ApiSettingsPanel implements vscode.Disposable {
     await config.update('model',input.model,vscode.ConfigurationTarget.Global);
     await config.update('timeoutMs',input.timeoutMs,vscode.ConfigurationTarget.Global);
     await config.update('translationConcurrency',input.translationConcurrency,vscode.ConfigurationTarget.Global);
-    await this.context.globalState.update(CONSENT_KEY,endpointIdentity(input.baseUrl));
+    await grants.authorize(input.baseUrl);
+    await this.context.globalState.update(CONSENT_KEY,endpointConsentId(input.baseUrl));
     await config.update('providerMode','openai',vscode.ConfigurationTarget.Global);
   }
   private async receive(panel:vscode.WebviewPanel,m:unknown){
@@ -126,7 +124,7 @@ export class ApiSettingsPanel implements vscode.Disposable {
           return;
         }
       }
-      if(input.mode==='openai'&&!input.consent)throw new SettingsInputError('请先确认允许请求发送至该接口。');
+      if(op==='save'&&input.mode==='openai'&&!input.consent)throw new SettingsInputError('请先确认允许请求发送至该接口。');
       secretToRedact=input.apiKey;
       // Never retain the original message or include the key in a response.
       msg.apiKey='';

@@ -44,7 +44,7 @@ async function run(){
   await cfg.update('model','parallel-loopback-model',vscode.ConfigurationTarget.Global);
   await cfg.update(key,cap,vscode.ConfigurationTarget.Global);
   await cfg.update('providerMode','openai',vscode.ConfigurationTarget.Global);
-  controller=new C(ctx);await controller.init();
+  controller=new C(ctx);await controller.init();await controller.authorizeEndpointForTests('http://127.0.0.1:'+server.address().port+route+'/v1');await delay(400);
  }
  async function snapshot(){return await controller.snapshot();}
  async function pause(){return until(async()=>{const s=await snapshot();return s.notice&&/401|429|\u6682\u505c|\u7f51\u7edc|\u8fde\u63a5/.test(s.notice)&&s;},'provider failure pauses queue',15000);}
@@ -61,7 +61,7 @@ async function run(){
   });
   await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});
   await test('default is 30; peak exactly 30 actual held HTTP requests; dynamic lowering does not cancel; raising refills slots',async()=>{
-   const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
+   const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
    const configSections=ext.packageJSON.contributes.configuration;const properties=Object.assign({},...(Array.isArray(configSections)?configSections:[configSections]).map(s=>s.properties||{}));
    const fullKey=Object.keys(properties).find(k=>/concurrenc|parallel/i.test(k)&&/translat/i.test(k));assert.ok(fullKey,'concurrency configuration missing');
    key=fullKey.replace(/^bilingualStudio\./,'');assert.equal(properties[fullKey].default,30);assert.equal(cfg.get(key),30);
@@ -70,7 +70,7 @@ async function run(){
    await cfg.update('baseUrl','http://127.0.0.1:'+server.address().port+'/default/v1',vscode.ConfigurationTarget.Global);
    await cfg.update('model','parallel-loopback-model',vscode.ConfigurationTarget.Global);
    await cfg.update('providerMode','openai',vscode.ConfigurationTarget.Global);
-   const api=await ext.activate();controller=api.controller;assert.ok(controller);ctx=controller.context;C=controller.constructor;
+   const api=await ext.activate();controller=api.controller;assert.ok(controller);ctx=controller.context;C=controller.constructor;await controller.authorizeEndpointForTests('http://127.0.0.1:'+server.address().port+'/default/v1');await delay(400);
    const p=paragraphs('Default phase',45);p.splice(20,0,p[0],p[0]);const d=await open('parallel-default.tex',p);
    await count(30,'first held default batch');await quiet(30,600,'default cap exceeded');
    assert.equal(active,30);assert.equal(peak,30);

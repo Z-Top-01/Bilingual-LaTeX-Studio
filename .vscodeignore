@@ -1,19 +1,17 @@
 node_modules/**
+node_modules.*/**
 src/**
 tests/**
 fixtures/**
 scripts/**
 docs/**
+.git
 .git/**
 .gitignore
 tsconfig.json
 package-lock.json
 releases/**
 .test-runtime/**
-legacy/provenance/**
-legacy/recovered/**
-legacy/core/**
-legacy/integration/**
 dist/*.map
 
 /*.tex
@@ -41,3 +39,10 @@ scratch/**
 
 **/translation-usage-v1/**
 **/translation-memory-backup*.json
+
+# Never distribute the historical compatibility implementation or imported assets.
+legacy/**
+.legacy-import-*/**
+
+# Editable marketing vectors belong in the repository, not the Marketplace package.
+public-assets/*.svg

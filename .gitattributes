@@ -17,3 +17,6 @@
 *.jpg binary
 *.jpeg binary
 *.pdf binary
+
+# Official vendor byte-exact assets and notices (SHA verified).
+/media/vendor/** -text

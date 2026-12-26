@@ -53,7 +53,7 @@ async function run(){
   fs.copyFileSync(path.join(source,'assets','plot.png'),path.join(path.dirname(workspace),'outside.png'));
   original=fs.readFileSync(file,'utf8').replace(/\r\n/g,'\n');fs.writeFileSync(file,original,'utf8');
   await test('installed visual-only LaTeX mirror opens with zero model calls',async()=>{
-   const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
+   const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
    const api=await ext.activate();controller=api.controller;assert.ok(controller);
    controller.setTestProvider({async translate(input){requests.push({kind:'translate',text:input.text});return 'Synthetic prose '+input.text;},async revise(input){requests.push({kind:'revise'});throw Error('Visual local edits must not call model');},async createProse(input){requests.push({kind:'createProse'});throw Error('Visual local edits must not call model');}});
    await open(file);

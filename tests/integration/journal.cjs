@@ -92,7 +92,7 @@ async function run(){
     report.environment.compiled.push({file:name,passes:2,pdfBytes:fs.statSync(pdf).size});
    }
   });
-   const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
+   const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
    const api=await ext.activate();controller=api.controller;assert.ok(controller);
    controller.setTestProvider({async translate(input){requests.push({text:input.text});return '\u8bd1\u6587 '+input.text;},async revise(){throw Error('read-only journal test must not revise');}});
    const bootstrapName='journal-readiness-synthetic.tex';

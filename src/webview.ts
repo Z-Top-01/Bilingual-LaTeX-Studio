@@ -12,8 +12,8 @@ export function getStudioHtml(webview: vscode.Webview, extensionUri: vscode.Uri)
   const styleUri = resource('media', 'studio.css');
   const scriptUri = resource('media', 'studio.js');
   const logoUri = resource('media','logo.png');
-  const mathUri = resource('legacy', 'media', 'vendor', 'mathjax', 'tex-svg-nofont.js');
-  const vendorUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'legacy', 'media', 'vendor')).toString();
+  const mathUri = resource('media', 'vendor', 'mathjax', 'tex-svg-nofont.js');
+  const vendorUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'media', 'vendor')).toString();
   const csp = attribute([
     "default-src 'none'",
     `img-src ${webview.cspSource} data:`,
@@ -24,8 +24,9 @@ export function getStudioHtml(webview: vscode.Webview, extensionUri: vscode.Uri)
     `worker-src ${webview.cspSource} blob:`
   ].join('; '));
   const mathConfig = JSON.stringify({
-    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], processEscapes: true, processEnvironments: false, packages: ['base', 'ams']},
-    loader: {paths: {fonts: vendorUri}},
+    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], processEscapes: true, processEnvironments: false, packages: ['base', 'ams','color']},
+    loader: {load:['[tex]/color'],paths: {fonts: vendorUri}},
+    output: {font:'mathjax-tex'},
     options: {enableMenu: false, enableSpeech: false, enableBraille: false, skipHtmlTags:['script','noscript','style','textarea','pre','code']},
     startup: {typeset:false},
     svg: {fontCache:'local'}

@@ -82,7 +82,7 @@ async function run(){
     });
     await test('real TeX Live baseline compile (no shell escape)', async()=>fixtureCompile(originalFile,'Baseline PDF'));
     await test('installed VS Code activates actual development extension in isolated workspace', async()=>{
-      const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));
+      const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));
       const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);
       report.environment.extensionId=pkg.publisher+'.'+pkg.name;report.environment.extensionVersion=pkg.version;
       assert.ok(ext,'development extension missing: '+pkg.publisher+'.'+pkg.name);
@@ -91,6 +91,7 @@ async function run(){
       controller=api?.controller || entry.controllerForTests?.();
       if(process.env.BLS_TEST_INSTALLED==='1')assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase(),'must activate the installed VSIX, not development source');
       assert.ok(controller,'host test API unavailable');
+      const extensionId=(pkg.publisher+'.'+pkg.name).toLowerCase();assert.notEqual(extensionId,'local-research.bilingual-latex-studio');assert.equal(path.basename(controller.context.globalStorageUri.fsPath).toLowerCase(),extensionId,'new publisher global state must stay in its own extension namespace');if(controller.context.storageUri)assert.equal(path.basename(controller.context.storageUri.fsPath).toLowerCase(),extensionId,'workspace state namespace mismatch');report.environment.isolatedPublisherStorage=true;
       for(const f of ['snapshot','openDocument','handleMessage','setTestProvider']) assert.equal(typeof controller[f],'function',f);
       controller.setTestProvider(mock());
       doc=await vscode.workspace.openTextDocument(vscode.Uri.file(originalFile));
@@ -317,7 +318,7 @@ async function run(){
           await cfg.update('baseUrl','http://127.0.0.1:'+server.address().port+'/v1',vscode.ConfigurationTarget.Global);
           await cfg.update('model','isolated-auth-pause-model',vscode.ConfigurationTarget.Global);
           await cfg.update('providerMode','openai',vscode.ConfigurationTarget.Global);
-          controller=new C(context);await controller.init();
+          controller=new C(context);await controller.init();await controller.authorizeEndpointForTests('http://127.0.0.1:'+server.address().port+'/v1');await delay(400);
           const pf=path.join(workspace,'auth-pause.tex');
           const ptext=['\\documentclass{article}','\\begin{document}','Alpha synthetic paragraph.','','Bravo synthetic paragraph.','','Charlie synthetic paragraph.','','Delta synthetic paragraph.','\\end{document}',''].join('\r\n').replaceAll('\\\\','\\');
           fs.writeFileSync(pf,ptext,'utf8');

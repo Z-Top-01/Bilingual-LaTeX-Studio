@@ -55,9 +55,9 @@ async function run(){
    await cfg.update('baseUrl',endpointA,vscode.ConfigurationTarget.Global);
    await cfg.update('model',m1,vscode.ConfigurationTarget.Global);
    await cfg.update('providerMode','openai',vscode.ConfigurationTarget.Global);
-   const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
+   const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
    assert.ok((ext.packageJSON.contributes.menus?.['editor/context']||[]).some(x=>x.command==='bilingualStudio.retranslateSelection'),'native right-click menu contribution missing');
-   const api=await ext.activate();controller=originalController=api.controller;assert.ok(controller);context=controller.context;C=controller.constructor;
+   const api=await ext.activate();controller=originalController=api.controller;assert.ok(controller);context=controller.context;C=controller.constructor;await controller.authorizeEndpointForTests(endpointA);
    doc=await open('memory-a.tex',middle);
    const a=await settled(5);const twins=a.filter(x=>x.source.includes('Twin repeated statement.'));
    assert.equal(twins.length,2);assert.notEqual(twins[0].id,twins[1].id);
@@ -120,7 +120,7 @@ async function run(){
   });
   await test('real endpoint, model, styles and glossary changes do not invalidate permanent translation memory',async()=>{
    const before=requests.length;
-   await cfg.update('baseUrl',endpointB,vscode.ConfigurationTarget.Global);
+   await controller.authorizeEndpointForTests(endpointB);await cfg.update('baseUrl',endpointB,vscode.ConfigurationTarget.Global);
    await cfg.update('model',m2,vscode.ConfigurationTarget.Global);
    await cfg.update('glossary',{'Synthetic':'Synthetic term'},vscode.ConfigurationTarget.Global);
    await cfg.update('styleRules',['Synthetic new style instruction'],vscode.ConfigurationTarget.Global);

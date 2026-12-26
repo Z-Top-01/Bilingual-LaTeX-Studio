@@ -1,18 +1,24 @@
-# 隐私与数据处理 / Privacy & data handling
+# 隐私与数据处理 / Privacy and data handling
 
-本说明适用于 Bilingual LaTeX Studio 的自主开发工作台（A/中入口）。独立的 Legacy 兼容预览具有自己的设置，相关第三方代码和授权见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+适用于 Bilingual LaTeX Studio v0.2.1 独立工作台。无内置论文托管服务器和遥测上传。真实模型接口由用户自主选择。
 
-- **默认模式：** Mock 仅生成合成演示译文，不需要 API Key。它不代表真实模型翻译能力，也不会混入真实翻译记忆。
-- **在线请求：** 启用 OpenAI-compatible 模式后，待翻译的普通论文文字或作者明确请求修订/润色所需上下文会发送到用户配置的服务地址。公式、引用、数字及其他已识别保护标记采用槽位与锁定协议处理；这不是对稿件全部机密内容的自动脱敏承诺。服务商可能保留请求或收费，请根据其隐私政策和研究团队要求决定是否启用。
-- **密钥：** API Key 按服务地址隔离，由 VS Code SecretStorage 保存，不写入 LaTeX、README、翻译记忆或普通设置文件。配置页只回显保存状态；连接测试只发送固定合成句。请勿在 Git Issue 或日志中公开密钥。
-- **本地记录：** 翻译记忆、草稿、操作记录、修订历史、私人批注和项目术语保存在本地用户/工作区存储。翻译记忆没有自动容量淘汰；这些文件可能含未公开研究内容，请保护你的电脑和备份文件。
-- **用量与诊断：** 自主开发的统计记录使用脱敏的 HTTP 尝试、结果、状态、缓存命中和服务商实际返回的 Token 数；未知用量不推算。不会把密钥或请求/响应正文写入 API 诊断记录。
-- **离线：** Studio 离线模式阻止新的模型请求，仅读取已有合法真实翻译记忆（未命中标记为缺失）。切换离线前已经发送的网络请求无法撤回。Legacy 预览不受 Studio 离线按钮统一控制。
-- **导出：** 翻译记忆 JSON 和双语 HTML/PDF 只在用户主动操作并选定本地文件时生成；包含稿件内容的文件应存放于受保护的位置，切勿直接提交到公开仓库。
-- **本地资源：** 引用、图片、数学显示及静态检查使用受限本地资源，不自动执行工程中的陌生 TeX。PDF 导出通过受限静态 HTML 和独立本机浏览器环境生成；不把稿件上传至外部转换服务。
-
-本项目不是云端论文托管服务。若在线翻译，实际数据处理服务商是你自行配置的模型接口。使用前应核对其服务条款。
+- **默认与同意：** Mock 仅提供本地演示，不请求模型。真实模型模式需通过固定设置页明确同意指定服务地址后启用。填写密钥或修改设置本身不等于同意。用户主动测试连接仅发送固定合成句。
+- **请求触发与范围：** 同意后，打开或保存稿件、处理可见章节缺失译文可自动发起增量请求；手动重译、修订或润色也会请求。发送需要处理的原文、修订上下文、适用项目/用户术语及风格规则。已识别公式/数值/引用结构使用锁定槽位，但普通文字不做匿名化。不要向不符合保密要求的服务提交稿件。
+- **接收方、用途、地区和留存：** 仅用户指定的模型接口接收翻译/修订资料。服务商可能在其所在司法辖区处理与保留资料，收费及具体期限取决于其条款。本扩展没有自己的模型服务器，作者不收集、留存、分享请求、密钥、用户分析或遥测。
+- **密钥：** API Key 按服务地址隔离保存在 VS Code SecretStorage，仅作认证，不进入普通设置、翻译记忆、论文、备份或诊断。不自动读取其他扩展的密钥。网络须为 HTTPS 或本机回环 HTTP；拒绝重定向。
+- **本地记录和保留：** 翻译记忆、草稿、历史、私人批注和术语保存在扩展宿主的用户/工作区本地存储，可能包含保密内容，插件不另行加密。永久翻译记忆无自动淘汰；其他状态保留用于工作恢复。此版不提供内置批量清空，用户可先备份并关闭所有相关扩展宿主，再手动删除该扩展独立存储中的 translation-memory-v2 目录（非整个 globalStorage）。本地统计 HTTP 尝试、缓存命中、结果及服务商返回的 Token，不上传遥测，不记录密钥及请求/响应正文到 API 诊断。远程 SSH/容器内扩展宿主可能位于远端，请确认其安全性；本版主要验证 Windows 桌面。
+- **离线及控制：** 离线模式阻止新模型请求，已发送请求不能撤回。用户可暂停任务、删除 API Key、更换或禁用在线服务、在工具栏主动导出/合并导入翻译记忆；需要删除时请依上条所述独立存储操作。备份 JSON 含论文内容且未加密，需妥善保管。其他扩展 ID 的数据不会自动迁移，见 [MIGRATION.md](MIGRATION.md)。
+- **本地资源及导出：** MathJax 离线渲染，安全解析支持的图表及本地引用。不自动执行陌生 TeX。可选 PDF 插图需要本机 Poppler，显式 HTML/PDF 导出以本地静态 HTML/受支持浏览器生成，文件保存在作者选择的位置，不上传至转换服务。
+- **联系：** 通过 [GitHub Issues](https://github.com/Z-Top-01/Bilingual-LaTeX-Studio/issues) 提供合成复现及错误类别；不公开密钥或真实文档。
 
 ## English
 
-The Studio workspace uses Mock mode by default. Enabling a compatible model endpoint sends required manuscript prose or revision context to that endpoint; the provider may retain data or charge fees. Protected LaTeX atoms use structured locking, not comprehensive redaction. Keys are kept in VS Code SecretStorage. Translation memory, drafts, history, annotations, glossaries and selected exports are local and may contain confidential manuscript material. The local usage log records sanitized attempts, results and provider-reported token totals, not request/response text or credentials. Studio offline mode blocks new model requests and only uses verified existing translations; the separate Legacy preview has its own settings. No remote document-conversion service is used for the Studio's local HTML/PDF export.
+The independent Studio workspace has no publisher-hosted manuscript service and no built-in outbound telemetry. Mock mode does not call a model. Live requests require explicit consent to the configured endpoint, not merely a saved key or a JSON setting. Connection testing is user-initiated and transmits a fixed synthetic sentence.
+
+After consent, opening/saving a manuscript or processing visible missing translations may automatically send required text. Manual retranslation, revision and polishing can also send requests. Relevant manuscript prose, revision context and applicable glossary/style rules go to the chosen model endpoint for those purposes. Protected LaTeX atoms use locks; ordinary prose is not anonymized. The only model recipient is the endpoint selected by the user: its jurisdiction, retention and fees depend on its own policies. The extension publisher does not collect or retain manuscript text, credentials, analytics or telemetry.
+
+Endpoint-scoped API keys stay in VS Code SecretStorage and are used for authentication, not in plaintext settings, caches, backups or API diagnostics. Requests use HTTPS or loopback HTTP and reject redirects. Translation memories, drafts, history, annotations, glossaries and local usage counts remain in local storage of the extension host, which may be a remote machine in SSH/container environments. Translation memory is retained indefinitely without automatic eviction; state is retained for recovery. This release has no in-app bulk delete. After backup and closing all related extension hosts, users may explicitly remove only the translation-memory-v2 subdirectory in this extension's own storage, not the entire globalStorage. Local files may contain confidential data and are not separately encrypted by the extension. Usage logs contain sanitized attempts, results, cache hits and reported token counts, not credentials or request/response text.
+
+Offline mode blocks new model requests but cannot recall requests already sent. Users may pause processing, revoke/replace credentials, disable online mode, export/import local translation memory or remove it manually per the instructions above. Backups are not encrypted. No automatic migration of other extension identities; follow [Migration](MIGRATION.md).
+
+Offline MathJax, supported local graphics and citations do not execute arbitrary TeX. Optional PDF figure previews invoke local Poppler; explicit HTML/PDF export uses local static HTML and a supported browser, not a remote conversion service. For questions, use the [GitHub issue tracker](https://github.com/Z-Top-01/Bilingual-LaTeX-Studio/issues) with non-confidential synthetic examples only.

@@ -41,7 +41,7 @@ async function run(){
   try{
     result.environment.vsixSha256=crypto.createHash('sha256').update(fs.readFileSync(process.env.BLS_TEST_VSIX)).digest('hex');
     await test('installed VSIX has native editor/title toolbar menu and a valid icon',async()=>{
-      const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));
+      const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));
       ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);
       assert.ok(ext,'installed extension missing');
       assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());

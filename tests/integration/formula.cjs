@@ -58,7 +58,7 @@ async function run(){
   try{
     fs.writeFileSync(file,original,'utf8');
     await test('activate and expose inline/display editable formula targets in isolated editor',async()=>{
-      const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));
+      const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));
       const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);
       assert.ok(ext);
       const api=await ext.activate();
@@ -78,12 +78,12 @@ async function run(){
       assert.equal(display.editable,false,'display prose remains readonly');
     });
     if(!controller||!doc)throw Error('Cannot continue formula tests without initialized isolated controller');
-    await test('inline draft requires explicit confirmation even in auto mode, and survives reopen',async()=>{
+    await test('inline draft requires explicit confirmation in confirmation mode, and survives reopen',async()=>{
       const b=await inline(),target=b.formulas.find(f=>f.tex==='x+1'),beforeChinese=b.chinese;
       const baselineCalls={...calls};
-      await send('setMode',{mode:'auto'});
+      assert.equal((await Promise.resolve(controller.snapshot())).mode,'confirm','startup must require explicit confirmation');
       const pending=await begin(b,target,'x+2');
-      assert.equal(doc.getText(),original,'auto mode must not submit formula');
+      assert.equal(doc.getText(),original,'formula must not submit before confirmation');
       assert.equal(pending.status,'review');
       assert.equal(pending.draftKind,'formula');
       assert.equal(pending.draftFormulaId,target.id);

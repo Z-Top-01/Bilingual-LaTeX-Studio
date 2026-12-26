@@ -2,16 +2,16 @@
 
 # Bilingual LaTeX Studio
 
-[简体中文](README.md) · [v0.2.0 release notes](RELEASE_NOTES_v0.2.0.md) · [Privacy](PRIVACY.md)
+[简体中文](README.md) · [Changelog](CHANGELOG.md) · [Migration](MIGRATION.md) · [Privacy](PRIVACY.md)
 
 **An editable Chinese mirror for English academic LaTeX in VS Code.** Read, revise and inspect a manuscript without turning it into a disconnected second document. English TeX remains authoritative; explicit, validated patches are reviewed before writeback.
 
 <p align="center"><img src="public-assets/research-demo.png" alt="Side-by-side bilingual reading and section outline" width="100%" /></p>
-<p align="center"><sub>Actual v0.2.0 Webview rendered with synthetic manuscript content and a mock host bridge; no real manuscript or API credentials.</sub></p>
+<p align="center"><sub>Actual v0.2.1 Webview rendered with synthetic manuscript content and a mock host bridge; no real manuscript or API credentials.</sub></p>
 
-> This is a **source release**, not a VS Code Marketplace listing or an official binary distribution. Build locally using the verified upstream compatibility baseline described below.
+> **Privacy and fees:** Mock makes no model calls by default. After explicit consent to your chosen endpoint, opening/saving manuscripts and processing visible cache misses can automatically send required text/context; explicit retranslation, revision and polishing also send requests. Glossary/style rules may be included and the API key is used for authentication. Prose is not anonymized. Recipient, jurisdiction, retention and fees depend on the selected provider. No publisher telemetry or manuscript/credential collection. Local translation memory persists without automatic eviction; there is no in-app bulk delete. Optional PDF previews/export invoke local Poppler or supported browsers. See [Privacy](PRIVACY.md).
 
-## Highlights in v0.2.0
+## Highlights
 
 | Workspace | What you can do |
 |---|---|
@@ -23,7 +23,9 @@
 
 <p align="center"><img src="public-assets/workflow.png" alt="Safe local validation and only missing translations are requested" width="98%" /></p>
 
-## Build and install
+## Install or build
+
+Search **Bilingual LaTeX Studio** in the VS Code Extensions view. Verify publisher [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) and extension ID `Z-Top-01.bilingual-latex-studio`. The extension is free; your configured model provider may charge separately. When switching from a local build, first export memory and disable the old extension; see [Migration](MIGRATION.md). Do not enable both IDs together.
 
 Requirements: Node.js 22.13+ and npm, desktop VS Code (manifest minimum 1.90; Windows is the main tested platform). Poppler is optional for local PDF-image previews; Edge/Chrome/Chromium is needed for local PDF export.
 
@@ -31,17 +33,12 @@ Requirements: Node.js 22.13+ and npm, desktop VS Code (manifest minimum 1.90; Wi
 cd Bilingual-LaTeX-Studio
 npm ci</code></pre>
 
-Obtain the publisher's pinned [PaperMirror v1.0.3 VSIX](https://github.com/yangkaixin233/PaperMirror/releases/tag/v1.0.3) separately. Its SHA-256 must be:
-
-<pre><code>f4ddc15ef7d4d10ef2f8085bc4c25cb388c452a3e918212005ba477ebd456a1e</code></pre>
-
-<pre><code>npm run legacy:import -- "/path/to/papermirror-vscode-1.0.3.vsix"
-npm run check
+<pre><code>npm run check
 npm run build
 npm run package
-code --install-extension releases/bilingual-latex-studio-0.2.0.vsix</code></pre>
+code --install-extension releases/bilingual-latex-studio-0.2.1.vsix</code></pre>
 
-The import is local and fails on a hash mismatch. It does not download, redistribute or silently replace third-party components. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+The independent build uses pinned official MathJax resources, not the PaperMirror VSIX import. See [Third-party notices](THIRD_PARTY_NOTICES.md).
 
 Open [the synthetic demo](examples/bilingual-demo.tex) in VS Code and click the native **A/中** toolbar button. Mock mode is an offline capability demonstration, not real translation. Right-click the mirror tab and choose **Move into New Window** for a separate reading window.
 
@@ -72,7 +69,7 @@ Review and explicitly accept the data and cost notice before sending real transl
 
 ## Limitations
 
-This is a conservative editor, not a general TeX compiler or a scientific fact checker. Unsupported macros, accessibility wrappers, dynamic TikZ and ambiguous protected structures remain read-only or reveal exact source. Three-way merging is limited to verified non-overlapping prose; revision restoration requires the exact post-edit document state. Statistical diagnostics are risk hints, not correctness proofs. Formula indexing is textual, not algebraic reasoning. Exports retain escaped source for complex formulas and may omit unsupported graphics; no arbitrary TeX executes. Cross-platform, provider-specific, physical dual-monitor/IME behavior and the native history-confirmation dialog are not exhaustively tested. Legacy preview has independent settings.
+This is a conservative editor, not a general TeX compiler or a scientific fact checker. Unsupported macros, accessibility wrappers, dynamic TikZ and ambiguous protected structures remain read-only or reveal exact source. Three-way merging is limited to verified non-overlapping prose; revision restoration requires the exact post-edit document state. Statistical diagnostics are risk hints, not correctness proofs. Formula indexing is textual, not algebraic reasoning. Exports retain escaped source for complex formulas and may omit unsupported graphics; no arbitrary TeX executes. Cross-platform, provider-specific, physical dual-monitor/IME behavior and the native history-confirmation dialog are not exhaustively tested.
 
 ## Development
 
@@ -80,8 +77,8 @@ This is a conservative editor, not a general TeX compiler or a scientific fact c
 npx playwright install chromium
 npm test</code></pre>
 
-The 0.2.0 development release passed 183 core tests (including the opt-in local PDF smoke test), 29 browser/compatibility tests, and 51 actual isolated Windows VS Code integration cases. These use synthetic data, Mock or loopback services. See [CONTRIBUTING.md](CONTRIBUTING.md) for reproduction and specific suites.
+The previous 0.2.0 development release passed 183 core tests (including the opt-in local PDF smoke test), 29 browser/compatibility tests, and 51 actual isolated Windows VS Code integration cases. These use synthetic data, Mock or loopback services. See [CONTRIBUTING.md](CONTRIBUTING.md) for reproduction and specific suites.
 
 Bug reports are welcome with a minimal synthetic reproducer and your VS Code version. **Never post real manuscripts, keys, personal paths or private translation memory in issues or logs.**
 
-Studio-authored code is [MIT](LICENSE). Acknowledgments: [PaperMirror](https://github.com/yangkaixin233/PaperMirror), MathJax, NewComputerModern and Undici; see [third-party notices](THIRD_PARTY_NOTICES.md) for separate licenses and redistribution constraints. The compatibility bundle and font binaries are imported locally; this repository does not publicly redistribute them.
+Studio-authored code is [MIT](LICENSE). Thanks to [PaperMirror](https://github.com/yangkaixin233/PaperMirror) for inspiring early workflows and to MathJax contributors. v0.2.1 excludes the former PaperMirror compatibility runtime and assets. See [third-party notices](THIRD_PARTY_NOTICES.md) and [Support](SUPPORT.md).

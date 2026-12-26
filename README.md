@@ -8,22 +8,26 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.2.0" src="https://img.shields.io/badge/version-0.2.0-315e9c?style=flat-square" />
+  <img alt="Version 0.2.1" src="https://img.shields.io/badge/version-0.2.1-315e9c?style=flat-square" />
   <img alt="VS Code Extension" src="https://img.shields.io/badge/VS%20Code-extension-007ACC?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-source-3178C6?style=flat-square" />
   <img alt="MIT source license" src="https://img.shields.io/badge/Studio%20source-MIT-438263?style=flat-square" />
 </p>
 
 <p align="center">
-  <a href="README.en.md">English</a> · <a href="#-快速开始">快速开始</a> · <a href="#-双语编辑">双语编辑</a> · <a href="#-翻译服务配置">API 配置</a> · <a href="#-永久翻译记忆与并发">缓存与并发</a> · <a href="#-支持范围与限制">支持范围</a> · <a href="#-开发与贡献">开发与贡献</a> · <a href="PRIVACY.md">隐私</a> · <a href="RELEASE_NOTES_v0.2.0.md">更新日志</a>
+  <a href="README.en.md">English</a> · <a href="#-快速开始">快速开始</a> · <a href="#-双语编辑">双语编辑</a> · <a href="#-翻译服务配置">API 配置</a> · <a href="#-永久翻译记忆与并发">缓存与并发</a> · <a href="#-支持范围与限制">支持范围</a> · <a href="#-开发与贡献">开发与贡献</a> · <a href="PRIVACY.md">隐私</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="MIGRATION.md">本地版迁移</a>
 </p>
 
 ---
 
-> **v0.2.0 源码发布｜Research Workspace** · 当前不提供 Marketplace 安装或未经许可审核的官方 VSIX 下载。请按照下方教程本地构建。
+> **v0.2.1｜独立科研工作区** · 不包含旧 PaperMirror 兼容运行时，采用来源明确的独立数学渲染组件。
+>
+> **隐私与费用提示：** 默认 Mock 演示不调用模型。明确同意所选接口后，打开/保存论文及可见章节处理缺失译文时会自动发出请求，手动重译、修订和润色也会请求；接口收到所需原文/上下文、适用术语及风格规则，API Key 仅用于认证。普通文字并未自动匿名化。接收方、处理地点和留存期取决于用户选择的服务；服务商可能收费。作者不收集译文、凭据或遥测。扩展宿主的本地翻译记忆永久保留、无自动淘汰；此版没有内置批量清除按钮。可选的 PDF 图像/导出调用本机 Poppler 或浏览器。请参阅 [隐私声明](PRIVACY.md)。
+>
+> **Privacy & data disclosure:** Mock makes no model requests by default. Once you explicitly consent to your chosen endpoint, opening/saving a manuscript and processing visible cache misses may automatically send required text/context; manual retranslation, revision and polishing also send requests. Applicable glossary/style rules are included; the API key is used for authentication. Prose is not anonymized. Recipient, jurisdiction, retention and fees depend on the endpoint you configure. The publisher collects no telemetry or manuscript/credential data. The extension host stores local memory indefinitely without automatic eviction; no in-app bulk deletion. Optional PDF image previews/export run local Poppler or a browser. See [Privacy](PRIVACY.md).
 
 <p align="center"><img src="public-assets/research-demo.png" alt="左右双语论文工作台与章节大纲" width="100%" /></p>
-<p align="center"><sub>0.2.0 实际 Webview 在隔离 Edge 中使用合成稿件与模拟宿主消息渲染。所有数据均为演示，无真实论文或 API 凭据。</sub></p>
+<p align="center"><sub>0.2.1 实际 Webview 在隔离 Edge 中使用合成稿件与模拟宿主消息渲染。所有数据均为演示，无真实论文或 API 凭据。</sub></p>
 
 ## ✨ 为什么做这个插件？
 
@@ -42,7 +46,9 @@
 
 ## 🚀 快速开始
 
-本项目当前开放**源码构建**，未发布到 VS Code Marketplace，也不提供未经完成第三方许可审核的官方二进制下载。以下步骤可以在本地构建和安装同版本插件。
+在 VS Code 扩展视图搜索 **Bilingual LaTeX Studio**，核对发布者 [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) 和扩展完整 ID `Z-Top-01.bilingual-latex-studio` 后安装。扩展本身免费，配置的第三方模型服务可能另行收费。也可以从源码构建同版本。
+
+如果已安装旧 `local-research.bilingual-latex-studio`，请先按 [迁移指南](MIGRATION.md) 导出翻译记忆、保留稿件及未完成草稿并禁用旧版，再切换到公开版。不同 ID 的密钥及本地状态独立，不要同时启用两版。
 
 ### 1. 准备环境
 
@@ -50,7 +56,7 @@
 - Node.js：**22.13 或更高版本**（Node.js 24 已验证），以及 npm。
 - 可选：Poppler（PDF 插图预览），TeX Live（本地编译与可选测试），本机 Edge / Chrome / Chromium（双语 PDF 导出）。
 
-### 2. 克隆仓库与导入固定版本
+### 2. 从源码构建（可选）
 
 ```bash
 git clone https://github.com/Z-Top-01/Bilingual-LaTeX-Studio.git
@@ -58,19 +64,7 @@ cd Bilingual-LaTeX-Studio
 npm ci
 ```
 
-从 PaperMirror [v1.0.3 官方发布页](https://github.com/yangkaixin233/PaperMirror/releases/tag/v1.0.3) 下载公开资产 [`papermirror-vscode-1.0.3.vsix`](https://github.com/yangkaixin233/PaperMirror/releases/download/v1.0.3/papermirror-vscode-1.0.3.vsix) 到本地，而不是将它上传到本仓库。该固定基线提供旧版兼容预览以及本地数学渲染资源。
-
-```bash
-npm run legacy:import -- "/path/to/papermirror-vscode-1.0.3.vsix"
-```
-
-导入脚本会在解包前核对以下精确 SHA-256：
-
-```text
-f4ddc15ef7d4d10ef2f8085bc4c25cb388c452a3e918212005ba477ebd456a1e
-```
-
-不会自动联网下载、覆盖不同的既有基线或绕过哈希检查。导入生成的第三方代码、字体和资源由 Git 忽略；它们不属于 Studio 自主开发源码。
+`npm ci` 按锁文件安装依赖。构建独立封装所需的官方 MathJax 数学资源，无需 PaperMirror VSIX 导入。
 
 ### 3. 构建并安装
 
@@ -83,22 +77,22 @@ npm run package
 在 VS Code 命令面板执行 **Extensions: Install from VSIX...**，选择本地生成的：
 
 ```text
-releases/bilingual-latex-studio-0.2.0.vsix
+releases/bilingual-latex-studio-0.2.1.vsix
 ```
 
 也可在终端执行：
 
 ```bash
-code --install-extension releases/bilingual-latex-studio-0.2.0.vsix
+code --install-extension releases/bilingual-latex-studio-0.2.1.vsix
 ```
 
 打开 `examples/bilingual-demo.tex` 或 `examples/visual-demo/visual-demo.tex`，点击编辑器右上角 **A/中**。默认 Mock 模式无需网络或 API Key，可先验证界面和安全编辑流程。Mock 输出是演示译文，不是真实模型翻译。
 
 **双屏使用：** 中文镜像 Tab 右键选择 `Move into New Window`，或使用插件命令「将中文镜像移至独立窗口」，然后将独立窗口移动到另一台显示器。
 
-## 🧭 0.2.0 科研工作区
+## 🧭 科研工作区
 
-中文镜像顶部新增「阅读布局」和工具侧栏，保留原有 A/中入口与同一扩展身份，旧版翻译记忆和草稿继续使用。
+中文镜像顶部提供「阅读布局」和工具侧栏，保留 A/中入口。不同扩展 ID 的翻译记忆请通过 [迁移指南](MIGRATION.md) 手动备份和导入。
 
 | 场景 | 使用方式 |
 |---|---|
@@ -110,7 +104,7 @@ code --install-extension releases/bilingual-latex-studio-0.2.0.vsix
 | 公式/文献定位 | 查找本地明确引用键及其标签、BibTeX 记录或可识别数学符号出现位置；不虚构引用或公式定义 |
 | 冲突与恢复 | 非重叠且可验证的三方正文合并提供独立确认；重叠、结构歧义或过时基准仍保护草稿。修订历史可在精确匹配修订后文档时定向还原 |
 | 英文结构富编辑 | 已验证普通段落可显式增删移公式、数据、引用；本地检查并确认整段局部补丁。含未知宏、标签或注释的复杂段落仍使用原生定位 |
-| 离线及备份 | Studio 的离线模式只读取可验证的本地译文，未命中不发 API 请求（独立旧版 Legacy 预览仍使用自己的设置）；备份由用户选定本地 JSON 导出，导入合并、不覆盖已有记录 |
+| 离线及备份 | Studio 的离线模式只读取可验证的本地译文，未命中不发 API 请求；备份由用户选定本地 JSON 导出，导入合并、不覆盖已有记录 |
 | 用量统计 | 显示实际 HTTP 尝试、成功/失败/取消、缓存命中及服务商明确返回的 Token，用量缺失时不估算金额 |
 | 对照导出 | 生成自包含 HTML 或使用本机受支持浏览器生成 PDF；保留已验证表格和有限安全栅格图像，复杂公式/图表以转义的 LaTeX 源码为准；不执行 TeX 或加载远程资源 |
 
@@ -208,13 +202,12 @@ code --install-extension releases/bilingual-latex-studio-0.2.0.vsix
 
 ```bash
 npm ci
-npm run legacy:import -- "/path/to/papermirror-vscode-1.0.3.vsix"
 npm run check
 npx playwright install chromium
 npm test
 ```
 
-0.2.0 的源码已经在独立干净克隆中成功导入固定基线、构建并通过 183 项核心测试（含本机 PDF smoke test）与 29 项浏览器及兼容回归。最终候选安装包另通过 51 项真实隔离 Windows VS Code 桌面集成测试，无失败；物理双屏和 IME 的联合场景未验证。所有测试使用合成示例、Mock 或本机模拟接口，无需真实 API Key。具体的开发命令、可选 TeX Live、Poppler 和桌面集成验收见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+此前 v0.2.0 通过 183 项核心测试、29 项浏览器及兼容回归与 51 项真实 Windows VS Code 隔离集成测试；v0.2.1 独立发行版另行回归验收。物理双屏、IME 联合场景未全面验证。见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 ```text
 src/core/       LaTeX 解析、局部编辑校验、翻译协议
@@ -222,7 +215,7 @@ src/host/       同步、事务、草稿、翻译记忆、并发与限流
 media/          中文镜像与 API 设置 UI
 examples/       合成示例论文
 fixtures/       合成夹具
-scripts/        固定版本本地导入、重建、打包和验证
+scripts/        固定依赖封装、构建、打包和验证
 tests/          单元、浏览器与可选桌面集成测试
 public-assets/  合成界面截图和流程图
 ```
@@ -231,8 +224,8 @@ public-assets/  合成界面截图和流程图
 
 ## 🙏 许可证与致谢
 
-Studio 自主开发源码使用 MIT（[LICENSE](LICENSE)）。项目使用独立 Logo；不冒用 PaperMirror 或微软的品牌身份。感谢 [PaperMirror](https://github.com/yangkaixin233/PaperMirror) 的工作；本项目保留其原始 MIT 声明并将旧版只读预览与新的双向编辑内核隔离。兼容模块由固定公开发布包重建，不是原作者未公开的 TypeScript 源码。
+Studio 自主开发源码使用 MIT（[LICENSE](LICENSE)）。项目使用原创 Logo，不冒用 PaperMirror 或微软的品牌。感谢 [PaperMirror](https://github.com/yangkaixin233/PaperMirror) 对早期工作流的启发；v0.2.1 不再包含其兼容运行时或资源。早期 v0.2.0 的源码标签和授权历史仍可追溯。
 
-感谢 MathJax、NewComputerModern、Undici 等开源项目。完整来源、固定版本、第三方许可范围及公开再分发的约束见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本仓库不重新分发导入后的第三方运行二进制或字体；在公开再分发构建后的 VSIX 之前，需要完成相应的第三方许可核查。
+感谢 MathJax 等开源贡献者。完整来源和授权见 [第三方声明](THIRD_PARTY_NOTICES.md)，问题反馈请参阅 [支持说明](SUPPORT.md)。
 
 <p align="center"><sub>Built for researchers, with the source as the authority.</sub></p>

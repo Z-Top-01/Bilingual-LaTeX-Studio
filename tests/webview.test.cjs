@@ -23,7 +23,7 @@ test('studio UI source is syntactically valid and no uncontrolled markup inserti
   assert.doesNotMatch(code,/\.(?:innerHTML|outerHTML)\s*=|insertAdjacentHTML\s*\(/);
   const page=html();
   assert.match(page,/default-src 'none'/);
-  assert.match(page,/legacy\/media\/vendor\/mathjax\/tex-svg-nofont\.js/);
+  assert.match(page,/media\/vendor\/mathjax\/tex-svg-nofont\.js/);
   assert.match(page,/script-src 'nonce-[^']+'/);
 });
 
@@ -131,7 +131,7 @@ test('browser: actual local MathJax asset and CSP render locked formula without 
       return res.end(html(origin));
     }
     const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');
-    if(!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/')){res.statusCode=404;return res.end();}
+    if(!rel.startsWith('media/')){res.statusCode=404;return res.end();}
     const dest=path.resolve(root,rel);
     if(!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
     res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');
@@ -276,14 +276,14 @@ test('browser: quiet paper layout, actual SVG math on cold local assets, formula
       res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));
     }
     const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');
-    if(!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/')){res.statusCode=404;return res.end();}
+    if(!rel.startsWith('media/')){res.statusCode=404;return res.end();}
     const dest=path.resolve(root,rel);
     if(!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
     res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');
     // Cold font resources intentionally lag, simulating the actual Webview's
     // asynchronous MathJax startup while multiple snapshots arrive.
     const serve=()=>fs.createReadStream(dest).pipe(res);
-    if(rel.includes('mathjax-newcm-font'))setTimeout(serve,80);else serve();
+    if(rel.includes('mathjax-tex-font'))setTimeout(serve,80);else serve();
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
   const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
@@ -444,7 +444,7 @@ test('browser: actual figure image, booktabs and merged cells, local MathJax, se
   if(req.url==='/fixture.svg'){res.setHeader('Content-Type','image/svg+xml');return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="480" height="150" viewBox="0 0 480 150"><rect width="480" height="150" fill="white"/><path d="M25 120H460 M25 120V10" stroke="#333" fill="none"/><path d="M45 102L125 75L205 87L285 39L365 58L445 18" fill="none" stroke="#147fab" stroke-width="4"/><text x="40" y="15" font-family="Arial" font-size="12">Synthetic experiment</text></svg>');}
   const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');
   const dest=path.resolve(root,rel);
-  if((!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  if((!rel.startsWith('media/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');
   fs.createReadStream(dest).pipe(res);
  });
@@ -567,7 +567,7 @@ test('browser: academic template front matter and all six equation environments 
    if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
    const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');
    const dest=path.resolve(root,rel);
-   if((!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+   if((!rel.startsWith('media/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
    res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');
    fs.createReadStream(dest).pipe(res);
  });
@@ -674,7 +674,7 @@ test('browser: projected manuscript aliases, nested algorithms, resolved referen
   if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
   const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');
   const dest=path.resolve(root,rel);
-  if((!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  if((!rel.startsWith('media/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');
   fs.createReadStream(dest).pipe(res);
  });
@@ -765,7 +765,7 @@ test('browser: accessibility-projected math avoids undefined red SVG and viewpor
  const server=http.createServer((req,res)=>{
   if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
   const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
-  if((!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  if((!rel.startsWith('media/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
@@ -837,7 +837,7 @@ test('browser: continuous rich paragraph edits prose and multiple protected valu
  const server=http.createServer((req,res)=>{
   if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
   const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
-  if((!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  if((!rel.startsWith('media/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
@@ -941,7 +941,7 @@ test('browser: research workspace bilingual reading, outline/search/viewport, sa
  const server=http.createServer((req,res)=>{
   if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
   const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
-  if((!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  if((!rel.startsWith('media/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;

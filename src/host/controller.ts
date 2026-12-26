@@ -16,6 +16,8 @@ import { createProvider,ProviderConfig,TranslationProvider,RevisionResult,Provid
 import { cacheKey } from '../core/cache';
 import { LocalStore,StoredDraft,StoredOperation } from './store';
 import { secretForEndpoint } from './secrets';
+import { EndpointConsent,endpointIdentity } from './endpointConsent';
+declare const __BLS_TEST_BUILD__:boolean;
 import { PersistentTranslationMemory } from './translationMemory';
 import { GlobalTranslationLimiter,type LimiterStatus } from './translationLimiter';
 import { LegacyTranslationArchive } from './legacyTranslations';
@@ -127,7 +129,7 @@ export class StudioController implements vscode.Disposable {
     this.translationLimiter=new GlobalTranslationLimiter(context.globalStorageUri.fsPath);
     this.legacyTranslations=new LegacyTranslationArchive(context.globalStorageUri.fsPath,context.storageUri?.fsPath);
     this.figureAssets=new FigureAssetResolver(context.globalStorageUri.fsPath);
-    this.mode=vscode.workspace.getConfiguration('bilingualStudio').get<boolean>('autoWriteback',false)?'auto':'confirm';
+    // Public edition always starts in confirmation mode.
     this.subscriptions.push(this.staticDiagnostics,vscode.workspace.onDidChangeTextDocument(event=>{
       const s=this.files.get(event.document.uri.toString());if(!s||event.contentChanges.length===0)return;
       this.reconcile(s,event.document,event.contentChanges);
@@ -217,7 +219,8 @@ export class StudioController implements vscode.Disposable {
       for(const s of this.files.values())if(!s.doc.isClosed)this.queueTranslations(s,false);this.sendSnapshot();
     },250);
   }
-  setTestProvider(provider:TranslationProvider){this.testProvider=provider;this.providerOverride={mode:'mock',baseUrl:'',model:'integration-test',apiKey:'',timeoutMs:30000};}
+  async authorizeEndpointForTests(url:string){if(typeof __BLS_TEST_BUILD__==='undefined'||!__BLS_TEST_BUILD__)throw Error('Test hook disabled');await new EndpointConsent(this.context.globalStorageUri.fsPath).authorize(url);this.providerConfigChanged();}
+  setTestProvider(provider:TranslationProvider){if(typeof __BLS_TEST_BUILD__==='undefined'||!__BLS_TEST_BUILD__)throw Error('Test hook disabled');this.testProvider=provider;this.providerOverride={mode:'mock',baseUrl:'',model:'integration-test',apiKey:'',timeoutMs:30000};}
   private current(){return this.activeUri?this.files.get(this.activeUri):undefined;}
   private configProjection(doc?:vscode.TextDocument):ProviderConfig{
     if(this.providerOverride)return {...this.providerOverride,apiKey:''};
@@ -225,15 +228,27 @@ export class StudioController implements vscode.Disposable {
     const baseUrl=c.get('baseUrl','https://api.openai.com/v1');
     return {mode:c.get<'mock'|'openai'>('providerMode','mock'),baseUrl,model:c.get('model',''),apiKey:'',timeoutMs:c.get('timeoutMs',60000),glossary:{...c.get<Record<string,string>>('glossary',{}),...this.privateGlossary(doc)},styleRules:c.get<string[]>('styleRules',[])};
   }
-  private async config(doc?:vscode.TextDocument):Promise<ProviderConfig>{
-    if(this.providerOverride)return this.providerOverride;
-    const cfg=this.configProjection(doc);
-    return {...cfg,apiKey:(await this.context.secrets.get(secretForEndpoint(cfg.baseUrl)))??''};
-  }
   private offline(){return vscode.workspace.getConfiguration('bilingualStudio').get<boolean>('offlineMode',false);}
   private projectKey(doc?:vscode.TextDocument){return this.projectRoot&&this.projectFiles.some(f=>f.uri===doc?.uri.toString())?this.projectRoot:(vscode.workspace.getWorkspaceFolder(doc?.uri??this.current()?.doc.uri??vscode.Uri.file(this.context.extensionPath))?.uri.toString()??doc?.uri.toString()??this.activeUri??'');}
   private privateGlossary(doc?:vscode.TextDocument){return this.store.data.projectGlossaries[this.projectKey(doc)]??{};}
-  private async provider(doc:vscode.TextDocument){if(this.offline())throw new OfflineTranslationMiss();const generation=this.providerGeneration,cfg=await this.config(doc);if(this.offline())throw new OfflineTranslationMiss();if(generation!==this.providerGeneration)throw new ProviderError('ABORTED','模型配置已变化，未请求旧接口。');return {cfg,p:this.testProvider??createProvider(cfg,fetch,e=>this.usage.record(e))};}
+  private async provider(doc:vscode.TextDocument){
+    if(this.offline())throw new OfflineTranslationMiss();
+    const generation=this.providerGeneration,projected=this.configProjection(doc);
+    const authorize=async()=>{
+      if(this.offline())throw new ProviderError('ABORTED','Offline mode: request not sent.');
+      if(!vscode.workspace.isTrusted)throw new ProviderError('CONFIG','Workspace trust is required.');
+      if(projected.mode==='openai'&&!await new EndpointConsent(this.context.globalStorageUri.fsPath).isAuthorized(projected.baseUrl))
+        throw new ProviderError('CONFIG','API authorization required: open API settings, accept the data-transfer notice for this exact endpoint, then Save & Enable.');
+      const current=this.configProjection(doc);
+      if(this.offline())throw new ProviderError('ABORTED','Offline mode: request not sent.');
+      if(generation!==this.providerGeneration||current.mode!==projected.mode||endpointIdentity(current.baseUrl)!==endpointIdentity(projected.baseUrl))
+        throw new ProviderError('ABORTED','API configuration changed; request not sent.');
+    };
+    await authorize();
+    const cfg:ProviderConfig=this.providerOverride??(projected.mode==='mock'?projected:{...projected,apiKey:(await this.context.secrets.get(secretForEndpoint(projected.baseUrl)))??''});
+    await authorize();
+    return {cfg,p:this.testProvider??createProvider(cfg,fetch,e=>this.usage.record(e),cfg.mode==='openai'?authorize:undefined)};
+  }
   async openDocument(doc:vscode.TextDocument,showPanel=true,queueInitial=true,background=false){
     await this.init();
     if(!allowedSource(doc))throw new Error('请选择本地 .tex 文件；复杂环境将在镜像中保持只读。');
@@ -1257,11 +1272,11 @@ export class StudioController implements vscode.Disposable {
   }
   private ensurePanel(){
     if(this.panel){this.panel.reveal(undefined,true);return;}
-    this.panel=vscode.window.createWebviewPanel('bilingualStudio.mirror','中文论文镜像',vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[vscode.Uri.joinPath(this.context.extensionUri,'media'),vscode.Uri.joinPath(this.context.extensionUri,'public-assets'),vscode.Uri.joinPath(this.context.extensionUri,'legacy','media'),vscode.Uri.file(this.figureAssets.directory)]});
+    this.panel=vscode.window.createWebviewPanel('bilingualStudio.mirror','中文论文镜像',vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[vscode.Uri.joinPath(this.context.extensionUri,'media'),vscode.Uri.joinPath(this.context.extensionUri,'public-assets'),vscode.Uri.file(this.figureAssets.directory)]});
     this.setupPanel(this.panel);
   }
   restorePanel(panel:vscode.WebviewPanel){
-    this.panel=panel;panel.webview.options={enableScripts:true,localResourceRoots:[vscode.Uri.joinPath(this.context.extensionUri,'media'),vscode.Uri.joinPath(this.context.extensionUri,'legacy','media'),vscode.Uri.file(this.figureAssets.directory)]};
+    this.panel=panel;panel.webview.options={enableScripts:true,localResourceRoots:[vscode.Uri.joinPath(this.context.extensionUri,'media'),vscode.Uri.file(this.figureAssets.directory)]};
     this.setupPanel(panel);
     const doc=vscode.window.visibleTextEditors.find(e=>allowedSource(e.document))?.document;
     if(doc)void this.openDocument(doc,false).catch(e=>this.notice(safeError(e)));
@@ -1625,6 +1640,7 @@ export class StudioController implements vscode.Disposable {
     if(type==='setMode'){
       if(msg.mode==='confirm'||msg.mode==='auto'){
         // UI offers an explicit toggle; only plain, non-risky, safe revisions can be auto-applied.
+        if(msg.mode==='auto'){const yes=await vscode.window.showWarningMessage('Auto writeback applies eligible plain-text revisions without individual confirmation. Academic meaning still requires author review.',{modal:true},'Enable for this session');if(yes!=='Enable for this session'){this.sendSnapshot();return;}}
         this.mode=msg.mode;this.sendSnapshot();
       }return;
     }

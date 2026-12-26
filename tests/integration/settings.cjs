@@ -71,7 +71,7 @@ async function run(){
     await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});
     const port=server.address().port;endpointA='http://127.0.0.1:'+port+'/a/v1';endpointB='http://127.0.0.1:'+port+'/b/v1';
     await test('installed Settings command opens a persistent editor Webview instead of QuickInput',async()=>{
-      const pkg=JSON.parse(fs.readFileSync(path.join(project,'package.json'),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
+      const pkg=JSON.parse(fs.readFileSync((process.env.BLS_TEST_MANIFEST||path.join(project,'package.json')),'utf8'));const ext=vscode.extensions.getExtension(pkg.publisher+'.'+pkg.name);assert.ok(ext);assert.notEqual(path.resolve(ext.extensionPath).toLowerCase(),path.resolve(project).toLowerCase());assert.equal(ext.packageJSON.version,pkg.version);report.environment.extensionVersion=ext.packageJSON.version;
       api=await ext.activate();controller=api.controller;assert.ok(controller?.context?.secrets,'isolated test controller not available');
       doc=await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(workspace,'main.tex')));editor=await vscode.window.showTextDocument(doc,{preview:false,preserveFocus:false});
       await vscode.commands.executeCommand('bilingualStudio.configure');
@@ -151,7 +151,7 @@ async function run(){
       const a=await requestCount(3);assertSample(a,endpointA,'Bearer '+dummy);await testSuccess();
       assert.equal(vscode.workspace.getConfiguration('bilingualStudio').get('baseUrl'),endpointA,'Test must not overwrite saved config');
     });
-    if(report.environment.extensionVersion.startsWith('0.1.4')){
+    if(Number(report.environment.extensionVersion.split('.')[1])>=2||report.environment.extensionVersion.startsWith('0.1.4')){
       await test('saved key shown green and consent survives actual Settings tab recreation',async()=>{
         const cfg=vscode.workspace.getConfiguration('bilingualStudio');
         assert.equal(cfg.get('baseUrl'),endpointA);
