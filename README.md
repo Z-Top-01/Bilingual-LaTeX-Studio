@@ -50,7 +50,7 @@ npm test
 npm run package
 ```
 
-生成的本地安装包位于 `releases/`。导入脚本只接受校验一致的官方发布包，不会自动联网下载或覆盖既有资源；导入完成后，所有第三方运行内容和生成文件由 Git 忽略。Windows 已安装 Edge 时可用其运行浏览器测试。有关可选 VS Code 桌面集成验收、TeX Live、Poppler 和测试依赖，请见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+生成的本地安装包位于 `releases/`。导入脚本只接受校验一致的官方发布包，不会自动联网下载或覆盖既有资源；导入完成后，所有第三方运行内容和生成文件由 Git 忽略。Windows 已安装 Edge 时可用其运行浏览器测试。有关可选 VS Code 桌面集成验收、TeX Live、Poppler 和测试依赖，请见 `CONTRIBUTING.md`。
 
 - `src/core/`：严格 LaTeX 映射、公式/图表/行内数据编辑、局部修订验证、翻译服务适配和缓存键。
 - `src/host/`：同步、事务、Webview 消息、草稿、翻译记忆及并发控制。
@@ -64,4 +64,4 @@ npm run package
 
 ## 开源许可与来源
 
-Studio 自主开发源码使用 [MIT](LICENSE)；保留 [PaperMirror v1.0.3](https://github.com/yangkaixin233/PaperMirror/releases/tag/v1.0.3) 原始 MIT 版权声明。兼容模块为基于公开发布包的 JavaScript 重建，并非作者未公开的原始 TypeScript。第三方依赖及字体保留相应许可说明，具体见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。本仓库不重新分发导入的第三方运行二进制和字体；公开再分发构建后的 VSIX 前需完成其第三方许可核查。
+Studio 自主开发源码使用 MIT（`LICENSE`）；保留 [PaperMirror v1.0.3](https://github.com/yangkaixin233/PaperMirror/releases/tag/v1.0.3) 原始 MIT 版权声明。兼容模块为基于公开发布包的 JavaScript 重建，并非作者未公开的原始 TypeScript。第三方依赖及字体保留相应许可说明，具体见 `THIRD_PARTY_NOTICES.md`。本仓库不重新分发导入的第三方运行二进制和字体；公开再分发构建后的 VSIX 前需完成其第三方许可核查。
