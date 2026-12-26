@@ -56,7 +56,7 @@ test('browser: IME, local draft persistence, stale snapshots, proposal acknowled
     const malicious='<img src=x onerror="window.hacked=true">';
     await send(page,snap(block({source:malicious})));
     assert.equal(await page.locator('.source-text').textContent(),malicious);
-    assert.equal(await page.locator('img').count(),0);
+    assert.equal(await page.locator('#blocks img').count(),0);
     assert.equal((await getSent(page,'ready')).length,1);
     await page.getByRole('button',{name:'编辑中文'}).click();
     await page.getByRole('button',{name:'查看锁定标记'}).click();
@@ -933,6 +933,140 @@ test('browser: continuous rich paragraph edits prose and multiple protected valu
   // Unstaged value survives a host restart that gives the block a different ID.
   const orphan=await browser.newPage();await boot(orphan,pending);await send(orphan,snap({...b,id:'new-rich'},5,fresh));
   assert.match(await orphan.locator('#orphan-drafts').textContent(),/97%/);
+  assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+test('browser: research workspace bilingual reading, outline/search/viewport, safe foreign preview and research actions preserve active rich drafts',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if((!rel.startsWith('media/')&&!rel.startsWith('legacy/media/vendor/'))||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1280,height:860}});
+  await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});
+  await page.route('**/*',route=>{if(route.request().url().startsWith(origin))return route.continue();outside.push(route.request().url());return route.abort();});
+  await page.goto(origin);
+  const uri='file:///test/main.tex', foreignUri='file:///test/chapter.tex';
+  const make=(id,kind,source,chinese,extra={})=>block({id,kind,source,chinese,atoms:[],baseHash:id,currentHash:id,status:'synced',translationReady:true,...extra});
+  const title=make('title','title','Research project','科研示例');
+  const h=make('sec1','heading','Methods','方法',{presentation:{role:'heading',headingLevel:1}});
+  const body=make('body','paragraph','The scheduler applies a stable memory limit.','调度器采用稳定的显存上限。',{sourceUri:uri});
+  const body2=make('body2','paragraph','Experimental details are documented.','实验方案记录完整。');
+  const fig=make('fig','figure','Figure source','',{editable:false,status:'readonly',figureCaption:'Synthetic figure caption'});
+  const h2=make('sec2','heading','Results','结果',{presentation:{role:'heading',headingLevel:1}});
+  const foreign=make('foreign','paragraph','This chapter belongs to a different file.','这是其他文件中的只读内容。',{sourceUri:foreignUri});
+  const blocks=[title,h,body,body2,fig,h2,foreign];
+  const research={offline:false,annotations:[],glossary:{'memory budget':'显存预算'},projectContinuous:true};
+  const extra={research,documentHash:'doc',projectFiles:[{uri,label:'main.tex'},{uri:foreignUri,label:'chapter.tex'}]};
+  await send(page,snap(title,1,{...extra,blocks}));
+  await page.waitForFunction(()=>window.sent.some(m=>m.type==='viewport'&&m.visibleBlockIds.includes('body')));
+  assert.equal(await page.locator('#research-sidebar').isVisible(),false);
+  assert.equal(await page.locator('[data-block-id="body"] .english-reading').isVisible(),false);
+  await page.locator('#reading-layout').selectOption('side');
+  assert.equal(await page.locator('[data-block-id="body"] .english-reading').textContent(),body.source);
+  const side=await page.locator('[data-block-id="body"] .bilingual-row').evaluate(e=>({display:getComputedStyle(e).display,cols:getComputedStyle(e).gridTemplateColumns}));
+  assert.equal(side.display,'grid');assert.match(side.cols,/px .*px/);
+  await page.locator('#open-outline').click();
+  assert.equal(await page.locator('#research-sidebar').isVisible(),true);
+  assert.match(await page.locator('#outline-list').textContent(),/方法/);assert.match(await page.locator('#outline-list').textContent(),/图 · Synthetic figure caption/);
+  // Collapse a chapter then navigate back to its content, without deleting entries.
+  await page.locator('[data-outline-id="sec1"] .outline-toggle').click();
+  assert.equal(await page.locator('[data-block-id="body"]').isVisible(),false);
+  assert.equal(await page.locator('[data-block-id="body"]').count(),1);
+  await page.locator('#open-search').click();await page.locator('#reading-search').fill('scheduler');
+  await page.waitForTimeout(300);assert.match(await page.locator('#search-summary').textContent(),/1 个匹配/);
+  assert.match(await page.locator('#search-results').textContent(),/scheduler/);
+  await page.locator('#search-results .search-link').click();
+  assert.equal(await page.locator('[data-block-id="body"]').isVisible(),true);
+  await page.locator('#reading-layout').selectOption('stack');
+  const english=page.locator('[data-block-id="body"] .english-reading');
+  await english.evaluate(e=>{const t=e.firstChild,r=document.createRange();const pos=t.data.indexOf('scheduler');r.setStart(t,pos);r.setEnd(t,pos+9);const s=window.getSelection();s.removeAllRanges();s.addRange(r);e.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));});
+  const locate=(await getSent(page,'researchAction')).at(-1);assert.equal(locate.action,'revealText');assert.equal(locate.query,'scheduler');assert.equal(locate.blockId,'body');assert.equal(locate.baseHash,'body');
+  await send(page,{type:'focusBlock',documentUri:uri,blockId:'body2',query:'Experimental'});
+  assert.equal(await page.locator('[data-block-id="body2"]').evaluate(e=>e.classList.contains('selected')),true);
+  // Noncurrent continuous file is explicitly read-only, precise reveal routes to source URI.
+  const other=page.locator('[data-block-id="foreign"]');
+  assert.equal(await other.getAttribute('data-foreign'),'true');
+  assert.match(await other.locator('.foreign-source-label').textContent(),/chapter\.tex · 只读预览/);
+  await other.locator('.zh-text').dblclick();
+  assert.equal(await other.locator('.rich-editor').isVisible(),false);
+  await other.locator('.foreign-source-label').click();
+  assert.equal((await getSent(page,'selectFile')).at(-1).uri,foreignUri);
+  await other.locator('.english-reading').evaluate(e=>{const t=e.firstChild,r=document.createRange();r.setStart(t,5);r.setEnd(t,12);const s=window.getSelection();s.removeAllRanges();s.addRange(r);e.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));});
+  assert.equal((await getSent(page,'researchAction')).at(-1).documentUri,foreignUri);
+  // Local file navigation.
+  await page.locator('#next-file').click();assert.equal((await getSent(page,'selectFile')).at(-1).uri,foreignUri);
+  // Annotation and project actions use exact current blocks and safe payloads.
+  await page.locator('[data-block-id="body2"] .zh-text').click();
+  await page.locator('#open-annotations').click();await page.locator('#annotation-text').fill('私人备注：核对实验范围。');await page.locator('#save-annotation').click();
+  const ann=(await getSent(page,'researchAction')).at(-1);assert.equal(ann.action,'annotate');assert.equal(ann.blockId,'body2');assert.equal(ann.baseHash,'body2');
+  await send(page,{type:'researchResult',action:'annotate',ok:true,message:'已保存批注'});
+  assert.equal(await page.locator('#annotation-text').inputValue(),'');
+  await send(page,snap(title,2,{...extra,blocks,research:{...research,annotations:[{id:'note1',blockId:'body2',text:'私人备注：核对实验范围。',baseHash:'body2'}]}}));
+  assert.match(await page.locator('#annotation-list').textContent(),/私人备注/);
+  await page.locator('#annotation-list').getByRole('button',{name:'删除批注'}).click();assert.equal((await getSent(page,'researchAction')).at(-1).id,'note1');
+  await page.locator('#open-research-tools').click();
+  await page.locator('#toggle-offline').click();assert.equal((await getSent(page,'researchAction')).at(-1).mode,'on');
+  await page.locator('[data-research-action="project"][data-mode="continuous"]').click();assert.equal((await getSent(page,'researchAction')).at(-1).action,'project');
+  await page.locator('#glossary-key').fill('batch');await page.locator('#glossary-text').fill('批次');await page.locator('#save-glossary').click();
+  assert.deepEqual((await getSent(page,'researchAction')).at(-1),{type:'researchAction',action:'glossary',documentUri:uri,key:'batch',text:'批次'});
+  await page.locator('[data-research-action="consistency"]').click();
+  await send(page,{type:'researchResult',action:'consistency',ok:true,message:'检查完成',items:[{id:'host-issued-result',title:'一致性问题',text:'<img src=x onerror=1>',uri,kind:'issue'}]});
+  assert.equal(await page.locator('#research-result-items img').count(),0);
+  await page.locator('#research-result-items').getByRole('button',{name:'定位'}).click();
+  assert.deepEqual((await getSent(page,'researchAction')).at(-1),{type:'researchAction',action:'navigate',documentUri:uri,id:'host-issued-result'});
+  // Rich English source changes stage via explicit local proposal action only.
+  await page.locator('[data-block-id="body2"] .zh-text').click();
+  await page.locator('[data-block-action="richEdit"]').click();
+  assert.equal(await page.locator('#rich-edit-text').inputValue(),body2.source);
+  await page.locator('#rich-edit-text').fill('Experimental details are fully documented.');
+  await page.locator('#submit-rich-edit').click();
+  const richAction=(await getSent(page,'researchAction')).at(-1);assert.equal(richAction.action,'richEdit');assert.equal(richAction.blockId,'body2');assert.equal(richAction.text,'Experimental details are fully documented.');
+  assert.equal((await getSent(page,'edit')).length,0);
+  await send(page,{type:'researchResult',action:'richEdit',ok:true,message:'本地预览已生成'});
+  const kept={...body2,status:'conflict',draft:'raw conflict payload',draftExplicitRichSource:'Retained exact English draft $x+2$.'};
+  const foreignKept={...foreign,status:'conflict',draft:'foreign conflict payload',draftExplicitRichSource:'Foreign raw draft must not be exposed'};
+  await send(page,snap(title,3,{...extra,blocks:blocks.map(b=>b.id==='body2'?kept:b.id==='foreign'?foreignKept:b)}));
+  const retained=page.locator('[data-block-id="body2"] .retained-rich');
+  assert.equal(await retained.isVisible(),true);await retained.locator('summary').click();
+  assert.equal(await retained.locator('pre').textContent(),'Retained exact English draft $x+2$.');
+  assert.equal(await retained.getByRole('button',{name:'复制保留草稿'}).isVisible(),true);
+  assert.doesNotMatch(await page.locator('[data-block-id="body2"] .zh-text').textContent(),/raw conflict payload|Retained exact/);
+  assert.equal(await page.locator('[data-block-id="foreign"] .retained-rich').isVisible(),false);
+  assert.doesNotMatch(await page.locator('[data-block-id="foreign"] .retained-rich').textContent(),/Foreign raw draft/);
+  await send(page,snap(title,4,{...extra,blocks}));
+  // Mode and outline changes never detach a live Chinese editor or hide its draft.
+  await page.locator('[data-block-id="body"] .zh-text').dblclick();
+  const editor=page.locator('[data-block-id="body"] .rich-editor');assert.equal(await editor.getAttribute('contenteditable'),'true');
+  await editor.evaluate(e=>{e.dataset.testIdentity='same';e.firstChild.data='更新后的中文草稿。';e.dispatchEvent(new InputEvent('input',{bubbles:true}));});
+  await page.locator('#reading-layout').selectOption('side');
+  assert.equal(await editor.getAttribute('data-test-identity'),'same');assert.match(await editor.textContent(),/更新后的中文草稿/);
+  await page.locator('#open-outline').click();await page.locator('[data-outline-id="sec1"] .outline-toggle').click();
+  assert.equal(await editor.isVisible(),true,'active draft must not disappear on section collapse');
+  assert.equal(await page.locator('[data-block-id="body2"]').isVisible(),false);
+  assert.equal((await getSent(page,'edit')).length,0,'view operations must not dispatch AI revisions');
+  const persisted=await page.evaluate(()=>window.webviewState);
+  assert.equal(persisted.pendingDrafts[0].text,'更新后的中文草稿。');
+  assert.equal(persisted.researchUi.layout,'side');
+  // Large documents keep all source entries mounted while offscreen English
+  // panes remain deferred and viewport priority advances to the visible chapter.
+  const many=Array.from({length:140},(_,i)=>make('large-'+i,i%20===0?'heading':'paragraph','English segment '+i,'中文段落 '+i,i%20===0?{presentation:{role:'heading',headingLevel:1}}:{}));
+  await send(page,{...snap(many[0],1,{...extra,blocks:many}),documentUri:'file:///test/large.tex',documentHash:'large-doc'});
+  await page.waitForFunction(()=>document.querySelectorAll('#blocks .mirror-block').length===140&&window.sent.some(m=>m.type==='viewport'&&m.documentUri==='file:///test/large.tex'&&m.visibleBlockIds.length>0));
+  const firstViewport=(await getSent(page,'viewport')).filter(m=>m.documentUri==='file:///test/large.tex'&&m.visibleBlockIds.length>0).at(-1);
+  assert.ok(firstViewport.visibleBlockIds.length<140);
+  assert.equal(await page.locator('body').getAttribute('data-large-document'),'true');
+  const far=page.locator('[data-block-id="large-120"] .english-reading');
+  assert.match(await far.textContent(),/即将显示/);
+  await page.locator('#open-outline').click();await page.locator('[data-outline-id="large-120"] .outline-link').click();
+  await page.waitForFunction(()=>document.querySelector('[data-block-id="large-120"] .english-reading').textContent.includes('English segment 120')&&window.sent.some(m=>m.type==='viewport'&&m.documentUri==='file:///test/large.tex'&&m.visibleBlockIds.includes('large-120')),{},{timeout:5000});
+  assert.equal(await page.locator('#blocks .mirror-block').count(),140);
+  assert.equal((await page.evaluate(()=>window.webviewState)).pendingDrafts[0].text,'更新后的中文草稿。');
   assert.deepEqual(outside,[]);
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

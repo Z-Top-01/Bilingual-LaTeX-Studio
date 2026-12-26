@@ -184,9 +184,9 @@ async function run(){
     return false;
    },'single automatic retry after Retry-After',15000);
    const retryDelay=retry.t-start;assert.ok(retryDelay>=850,'Retry-After ignored '+retryDelay);
-   await delay(120);const afterStart=records.length;const activeAtRetry=active;assert.ok(activeAtRetry<=Math.max(2,(await snapshot()).translationProgress.effective),'429 did not shrink effective concurrency');
+   await until(async()=>{const n=records.length,a=active;const state=(await snapshot()).translationProgress;if(state.active!==a)return false;await delay(400);return records.length===n&&active===a&&(await snapshot()).translationProgress.active===a;},'all already-dispatched requests have reached held loopback server before second failure',10000);const afterStart=records.length;const activeAtRetry=active;assert.ok(activeAtRetry<=Math.max(2,(await snapshot()).translationProgress.effective),'429 did not shrink effective concurrency');
    respond(retry,429,{'Retry-After':'1'});
-   const paused=await until(async()=>{const s=await snapshot();return s.notice&&s.blocks.some(b=>b.status==='failed'&&/429/.test(b.reason||''))&&s;},'second 429 document pause');await delay(1300);
+   const paused=await until(async()=>{const s=await snapshot();return s.notice&&s.blocks.some(b=>b.status==='failed'&&/429/.test(b.reason||''))&&s;},'second 429 document pause');await delay(2500);
    assert.equal(records.filter(r=>r.route===target.route&&r.text===target.text).length,2,'more than one retry');
    assert.equal(records.length,afterStart,'second 429 failed to pause queued work');
    report.environment.throttle={initialCap:4,retryDelayMs:retryDelay,targetRequests:2,afterCooldownActiveAtRetry:activeAtRetry,halvedEffective:cooled.effective,postCooldownPeak,unrelatedSettled,pauseNotice:!!paused.notice,requestsAfterSecond429:0};

@@ -136,7 +136,8 @@ async function run(){
    const ed=await vscode.window.showTextDocument(newDoc,{preview:false,preserveFocus:false});
    const start=content.indexOf('Fresh selected statement.');
    ed.selection=new vscode.Selection(newDoc.positionAt(start),newDoc.positionAt(start+5));
-   await vscode.commands.executeCommand('bilingualStudio.retranslateSelection');
+   const debug=async(stage)=>{const state=controller.files.get(newDoc.uri.toString()),ss=await controller.snapshot();console.log('[selected-only '+stage+'] '+JSON.stringify({activeEditor:vscode.window.activeTextEditor?.document===newDoc,currentDocument:ss.documentUri===newDoc.uri.toString(),state:state?{partial:state.partialMode,viewport:state.viewportMode,initializing:state.initializing,diskPending:state.diskPending,blocks:state.blocks?.map(b=>({status:b.status,editable:b.source?.editable,tracked:b.autoTracked}))}:null,requests:requests.length-before}));};
+   await debug('before command');const command=vscode.commands.executeCommand('bilingualStudio.retranslateSelection');let timeout;try{await Promise.race([command,new Promise((_,reject)=>{timeout=setTimeout(async()=>{await debug('command timeout');reject(Error('native selected-only command did not return'));},8000);})]);}finally{clearTimeout(timeout);}await debug('after command');
    await freshCount(before,1,'unopened native selection only');
    assert.ok(requests.at(-1).text.includes('Fresh selected statement.'));
    await delay(1100);assert.equal(requests.length,before+1,'unselected paragraph unexpectedly sent after debounce');

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">Bilingual LaTeX Studio</title>
+  <desc id="desc">A blue and teal open book with A and 中 on opposite pages and a gold pen nib at the spine.</desc>
+  <defs>
+    <linearGradient id="blue" x1=".2" y1="0" x2=".65" y2="1">
+      <stop stop-color="#408fff"/>
+      <stop offset=".5" stop-color="#2357d5"/>
+      <stop offset="1" stop-color="#142c82"/>
+    </linearGradient>
+    <linearGradient id="teal" x1=".8" y1="0" x2=".25" y2="1">
+      <stop stop-color="#19d4ad"/>
+      <stop offset=".5" stop-color="#00aa9f"/>
+      <stop offset="1" stop-color="#00778b"/>
+    </linearGradient>
+    <linearGradient id="spine" gradientUnits="userSpaceOnUse" x1="80" y1="0" x2="176" y2="0">
+      <stop stop-color="#091a56" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#091a56" stop-opacity=".24"/>
+      <stop offset=".5" stop-color="#003052" stop-opacity=".33"/>
+      <stop offset="1" stop-color="#003052" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#ffca4c"/>
+      <stop offset="1" stop-color="#ff782d"/>
+    </linearGradient>
+    <path id="page" d="M9 48Q9 25 29 23C65 20 101 29 128 48V129L85 195Q63 187 27 187Q9 187 9 169Z"/>
+  </defs>
+  <use xlink:href="#page" fill="url(#blue)"/>
+  <use xlink:href="#page" transform="translate(256 0) scale(-1 1)" fill="url(#teal)"/>
+  <path fill="url(#spine)" d="M29 23C65 20 101 29 128 48C155 29 191 20 227 23V187Q193 187 171 195L128 129L85 195Q63 187 29 187Z"/>
+  <g fill="#fff" fill-rule="evenodd">
+    <path transform="translate(66 103) scale(1.02)" d="M-43 40V33L-34 31L-6 -41H6L35 31L43 33V40H3V33L14 31L8 15H-18L-24 31L-13 33V40ZM-15 6H5L-5 -21Z"/>
+    <path transform="translate(190 106) scale(1.04)" d="M-7 -43H7V-28H39V22H26V17H7V43H-7V17H-26V22H-39V-28H-7ZM-26 -16V5H-7V-16ZM7 -16V5H26V-16Z"/>
+  </g>
+  <g transform="translate(128 143)">
+    <path fill="url(#gold)" d="M0 0L36 54L4 96V63.165A10 10 0 1 0 -4 63.165V96L-36 54Z"/>
+    <path fill="#fff586" fill-opacity=".33" d="M0 0L-36 54H-10A10 10 0 0 1 0 44Z"/>
+    <path fill="#ff641e" fill-opacity=".33" d="M0 0L36 54H10A10 10 0 0 0 0 44Z"/>
+  </g>
+</svg>

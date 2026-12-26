@@ -1,3 +1,4 @@
+const atLeastPatch=(version,patch)=>{const [major,minor,micro]=(version||'0.0.0').split('.').map(Number);return major>0||minor>1||minor===1&&micro>=patch};
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -292,7 +293,7 @@ async function run(){
       assert.ok(!labelAfter?.proposal,'label-bearing paragraph may not stage deletion');
       assert.equal(labelAfter?.status,'failed','actual validator must reject label-bearing paragraph');
     });
-    if(Number((report.environment.extensionVersion||'').split('.')[2])>=5){
+    if(atLeastPatch(report.environment.extensionVersion,5)){
       await test('real HTTP 401 pauses remaining translation queue, preserves earlier translations/drafts, explicit refresh recovers',async()=>{
         const http=require('node:http');
         const reqs=[];let fail=false;
@@ -311,7 +312,7 @@ async function run(){
         const previous={mode:cfg.get('providerMode'),baseUrl:cfg.get('baseUrl'),model:cfg.get('model'),concurrency:cfg.get('translationConcurrency')};
         try{
           await controller.flushPersistence();controller.dispose();
-          if(Number((report.environment.extensionVersion||'').split('.')[2])>=11)await cfg.update('translationConcurrency',1,vscode.ConfigurationTarget.Global);
+          if(atLeastPatch(report.environment.extensionVersion,11))await cfg.update('translationConcurrency',1,vscode.ConfigurationTarget.Global);
           await cfg.update('providerMode','mock',vscode.ConfigurationTarget.Global);
           await cfg.update('baseUrl','http://127.0.0.1:'+server.address().port+'/v1',vscode.ConfigurationTarget.Global);
           await cfg.update('model','isolated-auth-pause-model',vscode.ConfigurationTarget.Global);
@@ -330,7 +331,7 @@ async function run(){
           await send('draft',{blockId:first.id,baseHash:first.baseHash,text:keptDraft,revision:10001});
           assert.equal((await snapshot()).blocks.find(b=>b.id===first.id).draft,keptDraft);
           const forceAuthBatch=async()=>{
-            if(Number((report.environment.extensionVersion||'').split('.')[2])>=7){
+            if(atLeastPatch(report.environment.extensionVersion,7)){
               const s=await snapshot();
               return send('retranslateBlocks',{documentUri:s.documentUri,blocks:s.blocks.filter(b=>b.editable&&!b.draft).map(b=>({blockId:b.id,baseHash:b.currentHash??b.baseHash}))});
             }
@@ -361,12 +362,12 @@ async function run(){
           await cfg.update('baseUrl',previous.baseUrl,vscode.ConfigurationTarget.Global);
           await cfg.update('model',previous.model,vscode.ConfigurationTarget.Global);
           await cfg.update('providerMode',previous.mode,vscode.ConfigurationTarget.Global);
-          if(Number((report.environment.extensionVersion||'').split('.')[2])>=11)await cfg.update('translationConcurrency',previous.concurrency,vscode.ConfigurationTarget.Global);
+          if(atLeastPatch(report.environment.extensionVersion,11))await cfg.update('translationConcurrency',previous.concurrency,vscode.ConfigurationTarget.Global);
           await new Promise(r=>server.close(r));
         }
       });
     }
-    if(Number((report.environment.extensionVersion||'').split('.')[2])>=6){
+    if(atLeastPatch(report.environment.extensionVersion,6)){
       await test('actual editor Save immediately dispatches only changed paragraph; rapid saves reject stale, clean disk changes sync, dirty conflict protects drafts',async()=>{
         const C=controller.constructor,context=controller.context;
         controller.dispose();controller=new C(context);

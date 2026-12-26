@@ -2,8 +2,9 @@
   "name": "bilingual-latex-studio",
   "displayName": "Bilingual LaTeX Studio 双语科研写作",
   "description": "Safety-first bilingual academic LaTeX writing bridge with native VS Code floating preview.",
-  "version": "0.1.14",
+  "version": "0.2.0",
   "publisher": "local-research",
+  "icon": "public-assets/logo.png",
   "license": "MIT",
   "engines": {
     "vscode": "^1.90.0",
@@ -45,7 +46,7 @@
     "build": "node scripts/build.cjs",
     "check": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts && node --test tests/legacy-baseline.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
-    "package": "vsce package --no-dependencies --allow-missing-repository --githubBranch main --out releases/bilingual-latex-studio-0.1.14.vsix",
+    "package": "vsce package --no-dependencies --allow-missing-repository --githubBranch main --out releases/bilingual-latex-studio-0.2.0.vsix",
     "test:integration": "node scripts/test-integration.cjs",
     "build:legacy": "node scripts/recover-legacy-build.cjs",
     "pretest": "npm run build",
@@ -205,6 +206,18 @@
             "type": "boolean",
             "default": false,
             "description": "仅允许安全、明确的普通文字改动自动回写；默认关闭。"
+          },
+          "bilingualStudio.offlineMode": {
+            "type": "boolean",
+            "default": false,
+            "description": "仅从已有本地翻译记忆读取；缺失译文不请求网络模型。",
+            "scope": "application"
+          },
+          "bilingualStudio.staticDiagnostics": {
+            "type": "boolean",
+            "default": true,
+            "description": "显示本地 LaTeX 静态检查结果；不运行编译器。",
+            "scope": "resource"
           }
         }
       },
@@ -471,5 +484,14 @@
     "chinese",
     "translation",
     "vscode"
-  ]
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "论文源码、引用及双向编辑只在受信任工作区使用。"
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  }
 }

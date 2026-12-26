@@ -8,7 +8,7 @@ import { projectDisplayMacros } from '../core/macros';
 import { algorithmViews,type AlgorithmView } from '../core/algorithm';
 import { parseCompiledReferences,MAX_AUX_BYTES,type CompiledReferences } from '../core/references';
 import { validateRevision } from '../core/safety';
-import { inlineTargets,validateInlineRevision,type InlineEdit } from '../core/inlineEdit';
+import { inlineTargets,validateInlineRevision,validateExplicitRichEdit,isExplicitRichParagraph,type InlineEdit } from '../core/inlineEdit';
 import { formulaTargets,validateFormulaEdit } from '../core/formula';
 import { tableViews,validateTableCellEdit } from '../core/table';
 import { validateInsertParagraph,validateDeleteParagraph } from '../core/structure';
@@ -23,11 +23,21 @@ import { figureView,graphicsContext,type FigureView } from '../core/figures';
 import { FigureAssetResolver,type ResolvedGraphic } from './figureAssets';
 import { getStudioHtml } from '../webview';
 import { Diagnostics } from './diagnostics';
+import { revisionFragments,inverseRevision,validTerm,type ResearchRevision } from './researchState';
+import { planSentences,resolveSentenceTranslation,OfflineTranslationMiss } from '../core/sentence';
+import { UsageStore } from './usage';
+import { mergeRevision } from '../core/merge';
+import { lintLatex } from '../core/lint';
+import { checkScientificConsistency } from '../core/consistency';
+import { loadProject,type ProjectSnapshot } from '../core/project';
+import { compareProjects } from '../core/versionCompare';
+import { buildResearchIndex,lookupResearch } from '../core/researchIndex';
+import { writeBilingualHtml,writeBilingualPdf,type ExportRow } from './export';
 type Status='idle'|'translating'|'synced'|'draft'|'revising'|'review'|'applying'|'conflict'|'failed'|'readonly';
-type Proposal={atomEdits?:InlineEdit[];operationType:'revise'|'insert'|'delete'|'formula'|'table';formulaId?:string;tableId?:string;cellId?:string;newEnglish?:string;operationId:string;summary:string;englishBefore:string;englishAfter:string;uncertain:boolean;changes:RevisionResult['changes'];baseHash:string;revision:number;draft:string};
-type Mirror={id:string;source:SourceBlock;chinese:string;translationOrigin?:'mock'|'openai'|'author';autoTracked?:boolean;status:Status;reason?:string;draft?:StoredDraft;proposal?:Proposal;request?:AbortController;orphan?:boolean};
+type Proposal={explicitRich?:boolean;refreshAfter?:boolean;atomEdits?:InlineEdit[];operationType:'revise'|'insert'|'delete'|'formula'|'table';formulaId?:string;tableId?:string;cellId?:string;newEnglish?:string;operationId:string;summary:string;englishBefore:string;englishAfter:string;uncertain:boolean;changes:RevisionResult['changes'];baseHash:string;revision:number;draft:string};
+type Mirror={mergeCandidate?:Proposal;id:string;source:SourceBlock;chinese:string;translationOrigin?:'mock'|'openai'|'author';autoTracked?:boolean;status:Status;reason?:string;draft?:StoredDraft;proposal?:Proposal;request?:AbortController;orphan?:boolean};
 type FigurePreview={signature:string;view:FigureView;images:ResolvedGraphic[];pending:boolean};
-type State={uri:string;doc:vscode.TextDocument;text:string;version:number;incarnation:string;blocks:Mirror[];diskHash?:string;diskConflict:boolean;diskPending?:boolean;initializing?:boolean;diskEpoch?:number;timer?:NodeJS.Timeout;notice?:string;translationPaused?:string;urgentBlocks?:Set<string>;references?:CompiledReferences;referenceVersion?:string;referenceEpoch?:number;partialMode?:boolean;figurePreviews?:Map<string,FigurePreview>;commit?:{id:string;blockId:string;afterHash:string;targetStart:number;targetEnd:number;targetKind:string}};
+type State={uri:string;doc:vscode.TextDocument;text:string;version:number;incarnation:string;blocks:Mirror[];diskHash?:string;diskConflict:boolean;diskPending?:boolean;initializing?:boolean;diskEpoch?:number;timer?:NodeJS.Timeout;notice?:string;translationPaused?:string;urgentBlocks?:Set<string>;references?:CompiledReferences;referenceVersion?:string;referenceEpoch?:number;partialMode?:boolean;viewportMode?:boolean;figurePreviews?:Map<string,FigurePreview>;commit?:{id:string;blockId:string;afterHash:string;targetStart:number;targetEnd:number;targetKind:string}};
 type Delta={rangeOffset:number;rangeLength:number;text:string};
 type TranslationTask={state:State;blockId:string;hash:string;refreshId?:string;priority:number};
 type ActiveTranslation={controller:AbortController;groupKey:string;generation:number;dispatched:boolean;attempts:number;resultReady:boolean};
@@ -81,6 +91,13 @@ export class StudioController implements vscode.Disposable {
   private panel?:vscode.WebviewPanel;
   private projectRoot?:string;
   private projectFiles:Array<{uri:string,label:string}>=[];
+  private projectSnapshot?:ProjectSnapshot;
+  private continuous=false;
+  private projectEpoch=0;
+  private visibleBlocks=new Set<string>();
+  private readonly researchTargets=new Map<string,{uri:string,start:number,end:number,hash:string}>();
+  private readonly usage:UsageStore;
+  private researchBusy=false;
   private selectedBlockId?:string;
   private mode:'confirm'|'auto'='confirm';
   private testProvider?:TranslationProvider;
@@ -106,11 +123,12 @@ export class StudioController implements vscode.Disposable {
   constructor(readonly context:vscode.ExtensionContext,private readonly diagnostics?:Diagnostics){
     this.store=new LocalStore(path.join((context.storageUri??context.globalStorageUri).fsPath,'bilingual-studio'));
     this.memory=new PersistentTranslationMemory(context.globalStorageUri.fsPath);
+    this.usage=new UsageStore(context.globalStorageUri.fsPath);
     this.translationLimiter=new GlobalTranslationLimiter(context.globalStorageUri.fsPath);
     this.legacyTranslations=new LegacyTranslationArchive(context.globalStorageUri.fsPath,context.storageUri?.fsPath);
     this.figureAssets=new FigureAssetResolver(context.globalStorageUri.fsPath);
     this.mode=vscode.workspace.getConfiguration('bilingualStudio').get<boolean>('autoWriteback',false)?'auto':'confirm';
-    this.subscriptions.push(vscode.workspace.onDidChangeTextDocument(event=>{
+    this.subscriptions.push(this.staticDiagnostics,vscode.workspace.onDidChangeTextDocument(event=>{
       const s=this.files.get(event.document.uri.toString());if(!s||event.contentChanges.length===0)return;
       this.reconcile(s,event.document,event.contentChanges);
       // VS Code also emits this event when it reloads a clean file changed by
@@ -131,13 +149,14 @@ export class StudioController implements vscode.Disposable {
       s.diskEpoch=(s.diskEpoch??0)+1;if(s.timer){clearTimeout(s.timer);s.timer=undefined;}
       this.translationQueue=this.translationQueue.filter(q=>q.state!==s);
       for(const b of s.blocks){b.request?.abort();if(b.draft){b.status='conflict';b.reason='英文文件已关闭，重新打开后核对草稿';}}
-      s.notice='英文文档已关闭；已保留中文草稿。';this.sendSnapshot();
+      s.notice='英文文档已关闭；已保留中文草稿。';this.staticDiagnostics.delete(doc.uri);this.sendSnapshot();
     }),vscode.window.onDidChangeTextEditorSelection(e=>{
-      const s=this.files.get(e.textEditor.document.uri.toString());if(!s||s.uri!==this.activeUri)return;
+      const s=this.files.get(e.textEditor.document.uri.toString());if(!s||s.uri!==this.activeUri&&!this.continuous)return;
       const offset=s.doc.offsetAt(e.selections[0].active);
       const b=s.blocks.find(x=>!x.orphan&&x.source.start<=offset&&offset<=x.source.end);
-      if(b&&this.selectedBlockId!==b.id){this.selectedBlockId=b.id;void this.panel?.webview.postMessage({type:'reveal',blockId:b.id});}
+      if(b&&this.selectedBlockId!==b.id){this.selectedBlockId=b.id;void this.panel?.webview.postMessage({type:'reveal',blockId:b.id});void this.panel?.webview.postMessage({type:'focusBlock',documentUri:s.uri,blockId:b.id,query:e.textEditor.document.getText(e.selections[0]).slice(0,200)});}
     }),vscode.workspace.onDidChangeConfiguration(e=>{
+      if(e.affectsConfiguration('bilingualStudio.offlineMode')){this.applyOfflineChange();}
       if(e.affectsConfiguration('bilingualStudio.translationConcurrency')){
         void this.configureTranslationLimiter().catch(()=>{}).finally(()=>this.drain());
         this.sendSnapshot();
@@ -204,20 +223,23 @@ export class StudioController implements vscode.Disposable {
     if(this.providerOverride)return {...this.providerOverride,apiKey:''};
     const c=vscode.workspace.getConfiguration('bilingualStudio',doc?.uri);
     const baseUrl=c.get('baseUrl','https://api.openai.com/v1');
-    return {mode:c.get<'mock'|'openai'>('providerMode','mock'),baseUrl,model:c.get('model',''),apiKey:'',timeoutMs:c.get('timeoutMs',60000),glossary:c.get<Record<string,string>>('glossary',{}),styleRules:c.get<string[]>('styleRules',[])};
+    return {mode:c.get<'mock'|'openai'>('providerMode','mock'),baseUrl,model:c.get('model',''),apiKey:'',timeoutMs:c.get('timeoutMs',60000),glossary:{...c.get<Record<string,string>>('glossary',{}),...this.privateGlossary(doc)},styleRules:c.get<string[]>('styleRules',[])};
   }
   private async config(doc?:vscode.TextDocument):Promise<ProviderConfig>{
     if(this.providerOverride)return this.providerOverride;
     const cfg=this.configProjection(doc);
     return {...cfg,apiKey:(await this.context.secrets.get(secretForEndpoint(cfg.baseUrl)))??''};
   }
-  private async provider(doc:vscode.TextDocument){const cfg=await this.config(doc);return {cfg,p:this.testProvider??createProvider(cfg)};}
-  async openDocument(doc:vscode.TextDocument,showPanel=true,queueInitial=true){
+  private offline(){return vscode.workspace.getConfiguration('bilingualStudio').get<boolean>('offlineMode',false);}
+  private projectKey(doc?:vscode.TextDocument){return this.projectRoot&&this.projectFiles.some(f=>f.uri===doc?.uri.toString())?this.projectRoot:(vscode.workspace.getWorkspaceFolder(doc?.uri??this.current()?.doc.uri??vscode.Uri.file(this.context.extensionPath))?.uri.toString()??doc?.uri.toString()??this.activeUri??'');}
+  private privateGlossary(doc?:vscode.TextDocument){return this.store.data.projectGlossaries[this.projectKey(doc)]??{};}
+  private async provider(doc:vscode.TextDocument){if(this.offline())throw new OfflineTranslationMiss();const generation=this.providerGeneration,cfg=await this.config(doc);if(this.offline())throw new OfflineTranslationMiss();if(generation!==this.providerGeneration)throw new ProviderError('ABORTED','模型配置已变化，未请求旧接口。');return {cfg,p:this.testProvider??createProvider(cfg,fetch,e=>this.usage.record(e))};}
+  async openDocument(doc:vscode.TextDocument,showPanel=true,queueInitial=true,background=false){
     await this.init();
     if(!allowedSource(doc))throw new Error('请选择本地 .tex 文件；复杂环境将在镜像中保持只读。');
     if(!vscode.workspace.isTrusted)throw new Error('仅在受信任的工作区打开双语编辑。');
     if(doc.getText().length>textSizeLimit)throw new Error('源文件过大，请分章节打开。');
-    const uri=doc.uri.toString();this.activeUri=uri;
+    const uri=doc.uri.toString();if(!background){if(this.activeUri!==uri)this.projectEpoch++;if(this.continuous&&!this.projectFiles.some(f=>f.uri===uri)){this.continuous=false;this.projectRoot=undefined;this.projectFiles=[];this.projectSnapshot=undefined;}this.activeUri=uri;}
     void this.legacyTranslations.observe(this.configProjection(doc)).catch(()=>{});
     let s=this.files.get(uri);
     if(!s||s.doc!==doc||s.doc.isClosed){
@@ -235,11 +257,11 @@ export class StudioController implements vscode.Disposable {
       this.restoreDrafts(s);s.initializing=false;void this.persist(false);
       for(const b of s.blocks)if(b.translationOrigin==='author'&&!b.draft)void this.rememberAuthorTranslation(s,b).catch(()=>{});
     } else this.reconcile(s,doc);
-    if(queueInitial)s.partialMode=false;
+    if(queueInitial){s.partialMode=s.blocks.filter(b=>b.source.editable).length>250||s.text.length>120000;s.viewportMode=s.partialMode;}
     if(this.store.error)s.notice=this.store.error;
     if(showPanel&&this.activeUri===uri)this.ensurePanel();
-    this.updateFigures(s);void this.updateReferences(s);
-    this.sendSnapshot();if(queueInitial||!s.partialMode)this.queueTranslations(s,false);return this.snapshot();
+    if(!background){this.updateFigures(s);void this.updateReferences(s);this.scheduleLint(s);this.sendSnapshot();if(queueInitial&&s.partialMode){const ids=new Set(s.blocks.filter(b=>b.source.editable).slice(0,15).map(b=>b.id));this.queueTranslations(s,false,ids);void this.hydrateOnly(s,ids);}else if(queueInitial||!s.partialMode)this.queueTranslations(s,false);}
+    return this.snapshot();
   }
   private newBlocks(s:State,parsed:SourceBlock[]):Mirror[]{
     const documentHash=hashText(s.text);
@@ -255,12 +277,18 @@ export class StudioController implements vscode.Disposable {
     }
     const drafts=this.store.data.drafts.filter(d=>d.uri===s.uri);
     for(const d of drafts){
+      const prepared=d.preparedResearch;
+      if(prepared&&prepared.documentHash===hashText(s.text)){
+        const b=s.blocks.find(b=>!b.draft&&b.source.kind===d.kind&&b.source.rawHash===prepared.baseHash&&b.source.start===prepared.start&&b.source.end===prepared.end);
+        if(b){try{const safe=validateRevision(s.text,b.source,prepared.changes),end=b.source.end+safe.edits.reduce((n,e)=>n+e.text.length-(e.end-e.start),0);b.id=d.id;b.draft=d;b.chinese=d.baseChinese;b.status='review';b.proposal={operationType:'revise',refreshAfter:true,operationId:prepared.id,summary:prepared.summary,englishBefore:b.source.source,englishAfter:safe.result.slice(b.source.start,end),uncertain:true,changes:prepared.changes,baseHash:prepared.baseHash,revision:d.revision,draft:d.text};continue;}catch{/* stale/corrupt local proposal falls through to existing retained draft recovery */}}
+      }
       const exact=s.blocks.filter(b=>b.source.rawHash===d.baseHash&&b.source.kind===d.kind&&b.source.start===d.sourceStart&&b.source.end===d.sourceEnd);
       // A unique remaining duplicate is not proof of identity after restart. Require the exact original document snapshot.
       const b=d.baseDocumentHash===hashText(s.text)&&exact.length===1?exact[0]:undefined;
       if(b&&!b.draft){
         b.id=d.id;b.draft=d;b.chinese=d.baseChinese;b.status='draft';
-        if(d.operationType==='formula')this.prepareFormulaProposal(s,b);
+        if(d.explicitRichSource)this.prepareExplicitRich(s,b,d);
+        else if(d.operationType==='formula')this.prepareFormulaProposal(s,b);
         else if(d.operationType==='table')this.prepareTableProposal(s,b);
         else if(!b.source.editable){b.status='conflict';b.reason='该内容已识别为受保护的论文结构，原草稿已保留，不调用模型或写回。';}
       }else{
@@ -298,14 +326,14 @@ export class StudioController implements vscode.Disposable {
       }
       claimed.add(hit);hit.id=old.id;hit.chinese=old.chinese;hit.translationOrigin=old.translationOrigin;hit.autoTracked=old.autoTracked;
       if(hit.source.rawHash===old.source.rawHash){
-        hit.status=old.status;hit.draft=old.draft;hit.proposal=old.proposal;hit.request=old.request;hit.reason=old.reason;
-        if((old.draft?.atomEdits?.length??0)>0&&old.draft?.baseDocumentHash!==hashText(text)){
+        hit.status=old.status;hit.draft=old.draft;hit.proposal=old.proposal;hit.mergeCandidate=old.mergeCandidate;hit.request=old.request;hit.reason=old.reason;
+        if(((old.draft?.atomEdits?.length??0)>0||old.draft?.explicitRichSource)&&old.draft?.baseDocumentHash!==hashText(text)){
           old.request?.abort();hit.request=undefined;hit.proposal=undefined;hit.status='conflict';hit.reason='英文文档基准变化，符号和中文草稿已保留。';
         }
       }else if(own&&own.blockId===old.id){
         hit.status='applying';hit.draft=old.draft;hit.proposal=old.proposal;
       }else{
-        old.request?.abort();hit.proposal=undefined;hit.draft=old.draft;
+        old.request?.abort();hit.mergeCandidate=old.proposal??old.mergeCandidate;hit.proposal=undefined;hit.draft=old.draft;
         if(old.draft){hit.status='conflict';hit.reason='英文与中文同时变化，草稿已保留。';}
         else if(hit.source.editable){hit.status='idle';hit.chinese='';hit.translationOrigin=undefined;}
         else {hit.status='readonly';hit.chinese=hit.source.source;}
@@ -319,7 +347,8 @@ export class StudioController implements vscode.Disposable {
     for(const id of urgent)if(!nextIds.has(id))urgent.delete(id);
     if(!own)for(const b of next)if(b.source.editable&&!b.orphan&&!b.draft&&prevHashes.get(b.id)!==b.source.rawHash)urgent.add(b.id);
     s.referenceEpoch=(s.referenceEpoch??0)+1;s.references=undefined;s.referenceVersion=undefined;
-    s.text=text;s.version=doc.version;s.doc=doc;s.blocks=next;
+    s.text=text;s.version=doc.version;s.doc=doc;s.blocks=next;this.scheduleLint(s);
+    if(this.projectFiles.some(f=>f.uri===s.uri))this.scheduleProjectReindex();
     this.updateFigures(s);
     this.sendSnapshot();
   }
@@ -473,6 +502,7 @@ export class StudioController implements vscode.Disposable {
   }
   private queueTranslations(s:State,force:boolean,only?:string|ReadonlySet<string>,sharedRefreshId?:string){
     if(this.disposed||this.files.get(s.uri)!==s||s.doc.isClosed||s.diskConflict||s.diskPending||s.initializing)return;
+    if(force&&this.offline()){void this.notice('离线模式不请求重新翻译；已保留所有历史译文。');return;}
     if(force){s.translationPaused=undefined;if(s.notice?.startsWith('翻译暂停：')||s.notice?.startsWith('翻译已停止'))s.notice=undefined;}
     else if(s.translationPaused)return;
     const refreshId=force?(sharedRefreshId??randomUUID()):undefined;
@@ -485,7 +515,7 @@ export class StudioController implements vscode.Disposable {
       b.autoTracked=true;
       if(force){b.status='idle';b.reason=undefined;}
       const queued=this.translationQueue.find(x=>x.state===s&&x.blockId===b.id&&x.hash===b.source.rawHash);
-      const priority=force?3:s.urgentBlocks?.has(b.id)?2:0;
+      const priority=force?4:s.urgentBlocks?.has(b.id)?3:this.visibleBlocks.has(b.id)?2:0;
       if(queued){if(refreshId&&!queued.refreshId)queued.refreshId=refreshId;queued.priority=Math.max(queued.priority,priority);}
       else this.translationQueue.push({state:s,blockId:b.id,hash:b.source.rawHash,refreshId,priority});
     }
@@ -516,7 +546,7 @@ export class StudioController implements vscode.Disposable {
         if(value===undefined)continue;
         const live=s.blocks.find(x=>x.id===b.id);
         if(!this.disposed&&this.files.get(s.uri)===s&&!s.doc.isClosed&&live&&!live.draft&&!live.request&&!live.chinese&&live.source.rawHash===hash&&s.partialMode&&!(cfg.mode==='mock'&&this.configProjection(s.doc).mode==='openai')){
-          live.chinese=value;live.translationOrigin=cfg.mode;live.autoTracked=true;live.status='synced';live.reason=undefined;
+          void this.usage.recordCacheHit(1).catch(()=>{});live.chinese=value;live.translationOrigin=cfg.mode;live.autoTracked=true;live.status='synced';live.reason=undefined;
           // Promote a matched historical value without a remote model request.
           void this.memory.resolve({key,validate:valid,loadLegacy:async()=>value},async()=>value).catch(()=>{});
         }
@@ -544,10 +574,17 @@ export class StudioController implements vscode.Disposable {
     // the selected English paragraph(s). Existing local memory may be hydrated.
     await this.openDocument(doc,true,false);
     const s=this.files.get(doc.uri.toString());
-    if(!s||doc.version!==version||s.uri!==this.activeUri){await vscode.window.showInformationMessage('英文选区已变化，请重新选中段落。');return;}
+    const stillCurrent=()=>!!s&&!this.disposed&&!doc.isClosed&&this.files.get(doc.uri.toString())===s&&doc.version===version&&s.uri===this.activeUri;
+    if(!s||!stillCurrent()){void vscode.window.showInformationMessage('英文选区已变化，请重新选中段落。');return;}
+    // A watcher for a just-created document can obsolete the opening disk read.
+    // Wait for the same incarnation, then verify it once. Never queue other
+    // blocks in a selected-only mirror while obtaining the snapshot.
+    for(let attempt=0;attempt<40&&s.initializing&&stillCurrent();attempt++)await new Promise<void>(resolve=>setTimeout(resolve,25));
+    if(s.diskPending&&!s.diskConflict&&!s.initializing&&stillCurrent())await this.diskChanged(doc.uri);
+    if(!stillCurrent()||s.initializing||s.diskPending||s.diskConflict){void vscode.window.showInformationMessage('文件正在同步或磁盘基准已变化，请重试所选段落。');return;}
     const hits=s.blocks.filter(b=>ranges.some(r=>r.start===r.end?(b.source.start<=r.start&&r.start<b.source.end):(r.start<b.source.end&&r.end>b.source.start)));
     const selected=this.selectedTranslations(s,hits.map(b=>({blockId:b.id,baseHash:b.source.rawHash})));
-    if(!selected.size)await vscode.window.showInformationMessage('选区没有可重译的普通正文，已有草稿、只读公式和冲突段落不会被覆盖。');
+    if(!selected.size)void vscode.window.showInformationMessage('选区没有可重译的普通正文，已有草稿、只读公式和冲突段落不会被覆盖。');
     if(s.partialMode)void this.hydrateOnly(s,selected);
   }
   private translationLimit():number{
@@ -630,7 +667,7 @@ export class StudioController implements vscode.Disposable {
           if(this.activeKeys.has(group))continue;
           const score=q.priority*2+Number(q.state.uri===this.activeUri);
           if(score>bestScore){best=i;bestScore=score;bestBlock=b;bestCfg=cfg;bestGroup=group;}
-          if(score===7)break;
+          if(score===9)break;
         }
         if(best<0||!bestBlock||!bestCfg)break;
         const q=this.translationQueue.splice(best,1)[0];
@@ -674,9 +711,23 @@ export class StudioController implements vscode.Disposable {
     }
     this.translationQueue=rest;
   }
-  private async generateTranslation(q:TranslationTask,b:Mirror,a:ActiveTranslation,cfg:ProviderConfig,input:ReturnType<StudioController['translationInput']>):Promise<string>{
+    private async withModelPermit<T>(s:State,signal:AbortSignal,valid:()=>boolean,run:()=>Promise<T>):Promise<T>{
+    const generation=this.providerGeneration;const check=()=>{if(this.offline())throw new OfflineTranslationMiss();if(generation!==this.providerGeneration||this.disposed||signal.aborted||this.files.get(s.uri)!==s||s.doc.isClosed||s.diskConflict||s.diskPending||!valid())throw new ProviderError('ABORTED','请求基准已变化。');};
+    check();await this.limiterConfigWork;check();
+    let permit:Awaited<ReturnType<GlobalTranslationLimiter['acquire']>>;
+    try{permit=await this.translationLimiter.acquire(this.translationLimit(),signal);}catch(e){if(signal.aborted)throw new ProviderError('ABORTED','请求已取消。');throw new ProviderError('CONFIG','并发控制不可用，未发送请求。');}
+    try{check();const out=await run();if(!signal.aborted)try{this.limiterState=await this.translationLimiter.reportSuccess(this.translationLimit());}catch{}return out;}
+    catch(e){
+      if(!signal.aborted&&e instanceof ProviderError&&(e.status===429||['NETWORK','TIMEOUT'].includes(e.code)||e.code==='HTTP'&&(e.status??0)>=500)){
+        try{this.limiterState=await this.translationLimiter.backoff(this.translationLimit(),e.retryAfterMs,e.status===429?'rate':'network');}catch{throw new ProviderError('CONFIG','并发退避不可用，未继续发起请求。');}
+      }
+      throw e;
+    }finally{let released=false;for(let i=0;i<3&&!released;i++)try{await permit.release();released=true;}catch{}if(!released)this.pauseTranslations(s,'本地并发许可释放失败，请重新加载 VS Code。');}
+  }
+  private async generateTranslation(q:TranslationTask,b:Mirror,a:ActiveTranslation,cfg:ProviderConfig,input:ReturnType<StudioController['translationInput']>,allowRetry=true):Promise<string>{
     const s=q.state,signal=a.controller.signal;
     const guard=()=>{
+      if(this.offline())throw new OfflineTranslationMiss();
       if(!this.liveTranslation(q,a)||s.translationPaused||this.configProjection(s.doc).mode!==cfg.mode)
         throw new ProviderError('ABORTED','模型模式或当前英文已变化，已取消旧请求。');
     };
@@ -724,7 +775,7 @@ export class StudioController implements vscode.Disposable {
         }
         this.sendTranslationSnapshot();this.syncProgressPoll();
       }
-      const canRetry=attempt===0&&a.generation===this.providerGeneration&&!!this.liveTranslation(q,a)&&!s.translationPaused&&!signal.aborted;
+      const canRetry=allowRetry&&attempt===0&&a.generation===this.providerGeneration&&!!this.liveTranslation(q,a)&&!s.translationPaused&&!signal.aborted;
       const retryProtocol:'segments'|'compact'|undefined=canRetry&&failure instanceof ProviderError&&failure.code==='SCHEMA'&&protocol==='single'?failure.translationFallback:undefined;
       const retryRate=canRetry&&failure instanceof ProviderError&&failure.code==='HTTP'&&failure.status===429&&(failure.retryAfterMs??0)<=60_000;
       if(retryProtocol)protocol=retryProtocol;
@@ -734,14 +785,417 @@ export class StudioController implements vscode.Disposable {
       // ambiguous network/timeout/auth are never replayed blindly.
     }
   }
+  private async generateIncremental(q:TranslationTask,b:Mirror,a:ActiveTranslation,cfg:ProviderConfig,input:ReturnType<StudioController['translationInput']>):Promise<string>{
+    const plan=!q.refreshId&&(!this.testProvider||this.testProvider.translateSentences)?planSentences(input,b.source.atoms.map(x=>x.kind)):undefined;
+    if(!plan){if(this.offline())throw new OfflineTranslationMiss();return this.generateTranslation(q,b,a,cfg,input);}
+    try{
+      const result=await resolveSentenceTranslation(plan,{mode:cfg.mode,memory:this.memory,signal:a.controller.signal,offline:this.offline()},async(items,signal)=>{
+        const reqSignal=signal??a.controller.signal,s=q.state;
+        if(this.offline())throw new OfflineTranslationMiss();
+        if(!this.liveTranslation(q,a)||s.translationPaused)throw new ProviderError('ABORTED','句子增量翻译已过期。');
+        try{await this.limiterConfigWork;}catch{throw new ProviderError('CONFIG','本地并发控制不可用。');}
+        let permit:Awaited<ReturnType<GlobalTranslationLimiter['acquire']>>;
+        try{permit=await this.translationLimiter.acquire(this.translationLimit(),reqSignal);}catch{if(reqSignal.aborted)throw new ProviderError('ABORTED','句子翻译取消。');throw new ProviderError('CONFIG','本地并发控制不可用。');}
+        try{
+          if(this.offline())throw new OfflineTranslationMiss();
+          if(!this.liveTranslation(q,a)||s.translationPaused||this.configProjection(s.doc).mode!==cfg.mode)throw new ProviderError('ABORTED','句子增量翻译已过期。');
+          const generation=this.providerGeneration;const {p,cfg:actual}=await this.provider(s.doc);
+          if(this.offline()||reqSignal.aborted||!this.liveTranslation(q,a)||s.translationPaused||this.providerGeneration!==generation)throw new ProviderError('ABORTED','句子增量请求已过期。');
+          if(actual.mode!==cfg.mode||!p.translateSentences)throw new ProviderError('SCHEMA','当前模型不支持句子对齐。');
+          a.generation=this.providerGeneration;a.dispatched=true;a.attempts++;this.sendTranslationSnapshot();
+          const out=await p.translateSentences(items,reqSignal);a.resultReady=true;
+          if(!reqSignal.aborted)try{this.limiterState=await this.translationLimiter.reportSuccess(this.translationLimit());}catch{}
+          return out;
+        }catch(e){
+          if(e instanceof ProviderError&&!reqSignal.aborted&&(e.code==='HTTP'&&e.status===429||['NETWORK','TIMEOUT'].includes(e.code)||e.code==='HTTP'&&(e.status??0)>=500)){
+            try{this.limiterState=await this.translationLimiter.backoff(this.translationLimit(),e.retryAfterMs,e.status===429?'rate':'network');}catch{throw new ProviderError('CONFIG','本地并发退避不可用，翻译已暂停。');}
+          }throw e;
+        }finally{a.dispatched=false;let released=false;for(let i=0;i<3&&!released;i++)try{await permit.release();released=true;}catch{}if(!released)this.pauseTranslations(s,'本地并发许可释放失败，请重新加载 VS Code。');this.sendTranslationSnapshot();}
+      });
+      a.resultReady=true;
+      if(result.reused)void this.usage.recordCacheHit(result.reused).catch(()=>{});
+      return result.value;
+    }catch(e){
+      // Only an invalid aligned protocol is eligible for a single ordinary
+      // paragraph fallback. Never reissue a request after auth, quota or network failure.
+      if(!this.offline()&&a.generation===this.providerGeneration&&!a.controller.signal.aborted&&!!this.liveTranslation(q,a)&&!q.state.translationPaused&&((e instanceof ProviderError&&e.code==='SCHEMA')||e instanceof Error&&/^Invalid sentence batch|^Invalid reconstructed sentence locks$/.test(e.message))){
+        return this.generateTranslation(q,b,a,cfg,input,false);
+      }
+      throw e;
+    }
+  }
+  private lastOffline?:boolean;
+  private applyOfflineChange(){
+    const off=this.offline();if(this.lastOffline===off)return;this.lastOffline=off;this.providerGeneration++;
+    for(const s of this.files.values()){
+      if(s.translationPaused!=='用户暂停')s.translationPaused=undefined;
+      for(const b of s.blocks){
+        if(off&&b.request&&![...this.activeTranslations].some(([q,a])=>q.state===s&&q.blockId===b.id&&a.controller===b.request&&a.resultReady)){b.request.abort();b.request=undefined;b.status=b.draft?'draft':b.chinese?'synced':'idle';b.reason=undefined;}
+        if(!off&&b.status==='failed'&&b.reason?.startsWith('离线模式')){b.status='idle';b.reason=undefined;}
+      }
+      this.queueTranslations(s,false);
+    }
+    this.sendSnapshot();
+  }
+  private updateViewport(msg:any){
+    const s=this.current();if(!s||msg.documentUri!==s.uri||msg.version!==s.version||!Array.isArray(msg.visibleBlockIds))return;
+    this.visibleBlocks=new Set(msg.visibleBlockIds.slice(0,300).filter((x:unknown)=>typeof x==='string'));
+    for(const q of this.translationQueue)if(!q.refreshId&&q.priority<3)q.priority=this.visibleBlocks.has(q.blockId)?2:0;
+    for(const state of (this.continuous?[...this.files.values()].filter(x=>this.projectFiles.some(f=>f.uri===x.uri)):[s])){
+      if(state.partialMode&&state.viewportMode){
+        const ids=new Set(state.blocks.filter(b=>this.visibleBlocks.has(b.id)&&!b.orphan).map(b=>b.id));
+        if(ids.size){this.queueTranslations(state,false,ids);if(!state.figurePreviews?.size)this.updateFigures(state);}
+      }
+    }
+    this.drain();
+  }
+  private researchSnapshot(s:State|undefined){
+    const annotation=this.store.data.annotations.filter(a=>a.uri===s?.uri).map(a=>{const b=s?.blocks.find(b=>!b.orphan&&a.hash===b.source.rawHash&&a.start===b.source.start&&a.end===b.source.end);return {id:a.id,blockId:b?.id,baseHash:a.hash,text:a.text,stale:!b};});
+    return {offline:this.offline(),projectContinuous:this.continuous,annotations:annotation,glossary:{...vscode.workspace.getConfiguration('bilingualStudio',s?.doc.uri).get<Record<string,string>>('glossary',{}),...this.privateGlossary(s?.doc)},history:this.store.data.researchRevisions.filter(x=>x.uri===s?.uri&&this.store.operation(x.id)?.status==='applied').slice(-100).map(x=>({id:x.id,blockId:x.blockId,title:x.summary,at:x.at,restorable:x.afterHash===hashText(s?.text??'')}))};
+  }
+  private lastResearchResult?:any;
+  getResearchResultForTests(){return this.lastResearchResult;}
+  private async researchResult(action:string,ok:boolean,message?:string,items?:any[],extra?:Record<string,unknown>){
+    const result={type:'researchResult',action,ok,message,items,...extra};
+    this.lastResearchResult=result;await this.panel?.webview.postMessage(result);this.sendSnapshot();return result;
+  }
+  private async revealRange(doc:vscode.TextDocument,start:number,end:number){
+    if(start<0||end<start||end>doc.getText().length)return;
+    const editor=vscode.window.visibleTextEditors.find(e=>e.document===doc)??await vscode.window.showTextDocument(doc,{preserveFocus:true,preview:false});
+    const range=new vscode.Range(doc.positionAt(start),doc.positionAt(end));
+    editor.selection=new vscode.Selection(range.start,range.end);editor.revealRange(range,vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+  }
+  private researchBlock(msg:any){
+    const active=this.current();if(!active)return undefined;
+    const s=msg.documentUri===active.uri||msg.documentUri===undefined?active:this.continuous&&this.projectFiles.some(f=>f.uri===msg.documentUri)?this.files.get(msg.documentUri):undefined;
+    const b=s?.blocks.find(b=>b.id===msg.blockId&&!b.orphan);return s&&b?{s,b}:undefined;
+  }
+  private async revealText(msg:any){
+    const h=this.researchBlock(msg);if(!h||typeof msg.query!=='string'||msg.query.length>500||msg.baseHash&&msg.baseHash!==h.b.source.rawHash)return;
+    const a=h.b.source,query=msg.query.trim();let at=query?a.source.indexOf(query):-1;
+    if(at<0||a.source.lastIndexOf(query)!==at)await this.revealRange(h.s.doc,a.start,a.end);
+    else await this.revealRange(h.s.doc,a.start+at,a.start+at+query.length);
+  }
+  private async researchProject(doc:vscode.TextDocument,entryPath=doc.uri.fsPath,rootPath?:string){
+    const root=rootPath??(vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath??path.dirname(entryPath));
+    return loadProject(entryPath,root,{readBuffer:absolute=>{
+      const canonical=(p:string)=>process.platform==='win32'?path.resolve(p).toLowerCase():path.resolve(p);const key=canonical(absolute);
+      return vscode.workspace.textDocuments.find(d=>d.uri.scheme==='file'&&!d.isClosed&&canonical(d.uri.fsPath)===key)?.getText();
+    }});
+  }
+  private uriForProject(uri:string){return vscode.Uri.file(vscode.Uri.parse(uri).fsPath).toString();}
+  private async activeProject(s:State){
+    const rootDoc=this.projectRoot&&this.projectFiles.some(f=>f.uri===s.uri)?this.files.get(this.projectRoot)?.doc:undefined;
+    return this.researchProject(rootDoc??s.doc);
+  }
+  private researchItem(entry:{uri:string,start:number,end:number,text:string,kind:string,key?:string},text:string){
+    const id=randomUUID(),uri=this.uriForProject(entry.uri);
+    this.researchTargets.set(id,{uri,start:entry.start,end:entry.end,hash:hashText(text)});
+    return {id,title:entry.key??entry.kind,kind:entry.kind,text:stripLatexComments(entry.text),uri,start:entry.start,end:entry.end};
+  }
+  private async navigateResearch(id:unknown){
+    if(typeof id!=='string')return false;
+    const target=this.researchTargets.get(id);if(!target)return false;
+    const doc=await vscode.workspace.openTextDocument(vscode.Uri.parse(target.uri));
+    if(hashText(doc.getText())!==target.hash)return false;
+    await this.revealRange(doc,target.start,target.end);return true;
+  }
+  private async chooseOutput(extension:string,title:string){
+    const uri=await vscode.window.showSaveDialog({title,saveLabel:'保存',filters:{[extension.toUpperCase()]:[extension]}});
+    if(!uri)return undefined;
+    if(uri.scheme!=='file'||path.extname(uri.fsPath).toLowerCase()!=='.'+extension)throw new Error('请选择正确的本地文件扩展名。');
+    return uri.fsPath;
+  }
+  private async safeBackupWrite(filename:string,data:string){
+    const temp=path.join(path.dirname(filename),'.bls-'+randomUUID()+'.tmp');
+    try{const h=await fs.open(temp,'wx',0o600);try{await h.writeFile(data,'utf8');await h.sync();}finally{await h.close();}await fs.link(temp,filename);}
+    catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')throw new Error('目标已存在。为保护原备份，请使用新文件名。');throw e;}
+    finally{await fs.unlink(temp).catch(()=>{});}
+  }
+  private async exportRows(s:State):Promise<ExportRow[]>{
+    let totalImages=0;
+    const rows:ExportRow[]=[];
+    const root=await fs.realpath(this.figureAssets.directory).catch(()=>undefined);
+    for(const {state,b} of this.snapshotPairs(s)){
+      if(b.orphan||b.source.presentation?.hidden||(!b.source.editable&&!['math','table','figure','algorithm'].includes(b.source.kind)))continue;
+      const projection=this.readingProjection(b.source);
+      const label=({paragraph:'正文',heading:'章节标题',math:'公式',figure:'插图',table:'表格',algorithm:'算法'} as Record<string,string>)[b.source.kind]??b.source.kind;
+      const trustedTranslation=b.source.editable&&!!b.chinese&&(!b.draft||b.draft.baseHash===b.source.rawHash)&&b.status!=='conflict';
+      const row:ExportRow={english:projection.source,chinese:trustedTranslation?removeSourceCommentsFromMirrorText(b.chinese,projection.comments).replace(/\[\[LOCK_([A-Za-z0-9_-]+)\]\]/g,(_all,id)=>projection.atoms.find(a=>a.id===id)?.displayText??''):undefined,label,preserveSource:!b.source.editable};
+      if(b.source.kind==='table'){row.tables=tableViews(b.source).filter(t=>!t.reason).map(t=>({caption:t.caption&&stripLatexComments(t.caption),rows:t.rows.map(r=>r.cells.map(c=>stripLatexComments(c.tex)))}));}
+      if(b.source.kind==='figure'&&root){
+        for(const g of state.figurePreviews?.get(b.id)?.images??[]){
+          if(!g.assetPath)continue;
+          try{
+            const st=await fs.lstat(g.assetPath),actual=await fs.realpath(g.assetPath),relative=path.relative(root,actual),ext=path.extname(actual).toLowerCase();
+            const mime=ext==='.png'?'image/png':ext==='.jpg'||ext==='.jpeg'?'image/jpeg':ext==='.webp'?'image/webp':undefined;
+            if(!mime||st.isSymbolicLink()||!st.isFile()||!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative)||st.size>4*1024*1024||totalImages+st.size>24*1024*1024)continue;
+            const data=await fs.readFile(actual);totalImages+=data.length;(row.images??=[]).push({data,mime,alt:stripLatexComments(g.caption??g.alt)});
+          }catch{/* keep original escaped figure source when preview is unavailable */}
+        }
+      }
+      rows.push(row);
+    }
+    return rows;
+  }
+  private async researchAction(msg:any){
+    const action=typeof msg.action==='string'?msg.action:'',s=this.current();
+    if(!s||!vscode.workspace.isTrusted||msg.documentUri!==undefined&&msg.documentUri!==s.uri&&(!this.continuous||!this.projectFiles.some(f=>f.uri===msg.documentUri)||!['revealText','references','formula'].includes(action)))return;
+    const res=(ok:boolean,message?:string,items?:any[],extra?:Record<string,unknown>)=>this.researchResult(action,ok,message,items,extra);
+    const hit=this.researchBlock(msg),b=hit?.s===s?hit.b:undefined;
+    try{
+      switch(action){
+        case 'revealText':{await this.revealText(msg);await res(true);break;}
+        case 'offline':{
+          if(msg.mode!=='on'&&msg.mode!=='off')return;
+          await vscode.workspace.getConfiguration('bilingualStudio').update('offlineMode',msg.mode==='on',vscode.ConfigurationTarget.Global);
+          this.applyOfflineChange();await res(true,msg.mode==='on'?'离线：仅使用历史译文，不调用模型。':'已恢复在线模式。');break;}
+        case 'usage':{
+          const usage=await this.usage.summary(),memory=await this.memory.stats();
+          await res(true,'仅统计插件实际 HTTP 请求；未返回 Token 用量的服务不会估算费用。',
+            [{title:'HTTP 请求',text:String(usage.attempts)},{title:'成功/失败/取消',text:usage.successes+'/'+usage.failures+'/'+usage.cancelled},{title:'缓存命中',text:String(usage.cacheHits)},{title:'已知 Token（输入 / 输出 / 合计）',text:[usage.promptTokens,usage.completionTokens,usage.totalTokens].map(x=>x===undefined?'未提供':String(x)).join(' / ')},{title:'本地记忆',text:memory.count+' 条'}],{usage,memory});break;}
+        case 'annotate':{
+          if(!b||msg.baseHash!==b.source.rawHash||typeof msg.text!=='string'||!msg.text.trim()||msg.text.length>10000||this.store.error)return;
+          this.store.data.annotations.push({id:randomUUID(),uri:s.uri,hash:b.source.rawHash,start:b.source.start,end:b.source.end,text:msg.text.trim(),at:Date.now()});await this.persist();await res(true,'批注已保存在本地，不写入论文。');break;}
+        case 'annotationDelete':{
+          if(typeof msg.id!=='string'||this.store.error)return;
+          this.store.data.annotations=this.store.data.annotations.filter(a=>a.id!==msg.id||a.uri!==s.uri);await this.persist();await res(true,'已删除该批注。');break;}
+        case 'glossary':{
+          if(msg.key===undefined){const glossary=this.researchSnapshot(s).glossary;await res(true,'本地项目术语库。',Object.entries(glossary).map(([key,text])=>({id:key,title:key,text})));break;}
+          if(!validTerm(msg.key,msg.text)||this.store.error)throw new Error('术语或译名格式无效。');
+          const key=this.projectKey(s.doc),existing=this.privateGlossary(s.doc);
+          this.store.data.projectGlossaries[key]={...existing,[msg.key.trim()]:msg.text.trim()};await this.persist();await res(true,'术语已保存，仅影响新翻译或手动重译。');break;}
+        case 'glossaryDelete':{
+          if(typeof msg.key!=='string'||this.store.error)return;
+          const key=this.projectKey(s.doc),terms={...this.privateGlossary(s.doc)};delete terms[msg.key];this.store.data.projectGlossaries[key]=terms;await this.persist();await res(true,'已删除自定义术语；内置默认术语保持不变。');break;}
+        case 'consistency':case 'latexCheck':{
+          const findings=action==='consistency'?checkScientificConsistency(s.text,s.uri):lintLatex(s.text,s.uri);this.researchTargets.clear();
+          await res(true,findings.length?'静态检查发现 '+findings.length+' 处待人工核查项。':'静态检查未发现所支持范围内的问题。',findings.slice(0,500).map(f=>({...this.researchItem({uri:s.uri,start:f.start,end:f.end,text:f.message,kind:f.code},s.text),severity:f.severity})));break;}
+        case 'references':case 'formula':{
+          const project=await this.activeProject(s),index=buildResearchIndex(project);this.researchTargets.clear();
+          const source=hit?.b.source;
+          const rawAtom=source&&typeof msg.atomId==='string'?(source.atoms.find(a=>a.id===msg.atomId)?.text??formulaTargets(source).find(t=>t.id===msg.atomId)?.tex??(source.kind==='math'&&msg.atomId==='display'?source.source:undefined)):undefined;
+          const key=typeof msg.key==='string'&&msg.key.trim()?msg.key.trim():rawAtom&&(action==='formula'?rawAtom.trim():/\{([^{}]+)\}\s*$/.exec(rawAtom)?.[1]);
+          const entries=(key?lookupResearch(index,key):index.entries.filter(e=>action==='formula'?e.kind.includes('formula'):!e.kind.includes('formula'))).slice(0,500);
+          const items=entries.map(e=>{const f=project.files.find(f=>f.uri===e.uri)??project.bibFiles.find(f=>f.uri===e.uri);return f?this.researchItem(e,f.text):{title:e.key,text:e.text,kind:e.kind};});
+          await res(true,items.length?'本地索引：点击结果跳转精确源码。':'未找到可安全解析的本地引用或公式。',items);break;}
+        case 'navigate':{
+          const ok=await this.navigateResearch(msg.id);if(!ok)await res(false,'定位已过期，请重新执行索引或检查。');break;}
+        case 'versions':case 'compareVersions':{
+          const chosen=await vscode.window.showOpenDialog({title:'选择旧版论文主 .tex 文件',canSelectMany:false,canSelectFiles:true,canSelectFolders:false,filters:{LaTeX:['tex']}});
+          if(!chosen?.length)return;if(chosen[0].scheme!=='file'||!chosen[0].fsPath.toLowerCase().endsWith('.tex'))return;
+          const project=await this.activeProject(s),old=await loadProject(chosen[0].fsPath,path.dirname(chosen[0].fsPath));
+          const compared=compareProjects(old,project),changes=compared.filter(c=>c.kind!=='unchanged');this.researchTargets.clear();
+          await res(true,'版本对比（只读）：'+(compared.length-changes.length)+' 不变、'+changes.filter(c=>c.kind==='modified').length+' 修改、'+changes.filter(c=>c.kind==='added').length+' 新增、'+changes.filter(c=>c.kind==='deleted').length+' 删除。重复/跨文件移动保守列为增删。',changes.slice(0,500).map(c=>{
+            const f=c.after&&project.files.find(x=>x.uri===c.after!.uri);
+            return {...(f&&c.after?this.researchItem({uri:c.after.uri,start:c.after.start,end:c.after.end,text:c.after.source,kind:c.kind},f.text):{kind:c.kind}),title:c.kind,before:c.before&&stripLatexComments(c.before.source),after:c.after&&stripLatexComments(c.after.source),text:c.after?stripLatexComments(c.after.source):c.before?stripLatexComments(c.before.source):''};
+          }));break;}
+        case 'memoryExport':{
+          const choice=await vscode.window.showWarningMessage('备份文件包含本地译文，可能包含未公开论文内容。请选择仅你可访问的位置。',{modal:true},'继续导出');if(choice!=='继续导出')return;
+          const dest=await this.chooseOutput('json','导出翻译记忆');if(!dest)return;const backup=await this.memory.exportBackup();await this.safeBackupWrite(dest,JSON.stringify(backup));await res(true,'已导出 '+backup.entries.length+' 条翻译记忆。');break;}
+        case 'memoryImport':{
+          const chosen=await vscode.window.showOpenDialog({title:'导入翻译记忆备份（保留已有记录）',canSelectMany:false,canSelectFiles:true,filters:{JSON:['json']}});
+          if(!chosen?.length||chosen[0].scheme!=='file')return;const st=await fs.lstat(chosen[0].fsPath);if(!st.isFile()||st.isSymbolicLink()||st.size>128*1024*1024)throw new Error('备份不是受支持的本地 JSON 文件。');
+          let data:unknown;try{data=JSON.parse(await fs.readFile(chosen[0].fsPath,'utf8'));}catch{throw new Error('备份不是有效 JSON。');}const result=await this.memory.importBackup(data);await res(true,'新增 '+result.imported+' 条，保留现有 '+result.skipped+' 条。',undefined,{result});break;}
+        case 'export':{
+          const mode=msg.mode==='pdf'?'pdf':'html',choice=await vscode.window.showWarningMessage('导出包含当前镜像与英文稿件内容的本地文件，不联网。',{modal:true},'继续导出');
+          if(choice!=='继续导出')return;const filename=await this.chooseOutput(mode,'导出中英文对照');if(!filename)return;
+          const rows=await this.exportRows(s),title=path.basename(s.doc.uri.fsPath,'.tex');
+          if(mode==='pdf')await writeBilingualPdf(rows,title,filename);else await writeBilingualHtml(rows,title,filename);
+          await res(true,'已导出 '+mode.toUpperCase()+'；未调用翻译 API。');break;}
+        case 'project':{
+          if(msg.mode==='open'){await this.openProject(s.doc);await res(true,'已打开论文工程。');break;}
+          if(msg.mode==='single'){this.projectEpoch++;this.continuous=false;this.sendSnapshot();await res(true,'已切回单文件阅读。');break;}
+          if(msg.mode==='continuous'){await this.openContinuous(s);await res(true,'多文件连续阅读已启用；点击其它章节可进入对应文件编辑。');break;}
+          break;}
+        case 'history':{
+          const records=this.store.data.researchRevisions.filter(r=>r.uri===s.uri&&(!msg.blockId||r.blockId===msg.blockId)&&this.store.operation(r.id)?.status==='applied').slice(-200).reverse();
+          await res(true,'修订历史仅保存在本地；恢复需要当前全文与该修订完成状态一致。',records.map(r=>({id:r.id,title:r.summary,text:new Date(r.at).toLocaleString(),before:r.fragments.map(f=>stripLatexComments(f.before)).join('\n'),after:r.fragments.map(f=>stripLatexComments(f.after)).join('\n'),restorable:r.afterHash===hashText(s.text)})));break;}
+        case 'historyRestore':{
+          if(typeof msg.id!=='string')return;await this.restoreResearchRevision(s,msg.id);await res(true,'已恢复选定修订；可使用 VS Code 撤销。');break;}
+        case 'richEdit':{
+          if(!b)return;await this.beginExplicitRich(s,b,msg);break;}
+        case 'polish':{
+          if(!b||msg.baseHash!==b.source.rawHash)return;await this.prepareResearchPolish(s,b);break;}
+        case 'merge':{
+          if(!b||msg.baseHash!==b.source.rawHash&&msg.baseHash!==b.draft?.baseHash)return;await this.prepareResearchMerge(s,b);break;}
+      }
+    }catch(e){await res(false,safeError(e));}
+  }
+  private snapshotPairs(active:State):Array<{state:State;b:Mirror}>{
+    if(!this.continuous||!this.projectSnapshot)return active.blocks.map(b=>({state:active,b}));
+    const result:Array<{state:State;b:Mirror}>=[],seen=new Set<string>();
+    const index=new Map(this.projectFiles.map(f=>[f.uri,this.files.get(f.uri)]));
+    const rowKeys=new Map<string,Map<string,Mirror>>();for(const [uri,state] of index)if(state)rowKeys.set(uri,new Map(state.blocks.filter(b=>!b.orphan).map(b=>[b.source.start+':'+b.source.end+':'+b.source.rawHash,b])));
+    for(const o of this.projectSnapshot.order){
+      const state=index.get(this.uriForProject(o.uri));if(!state)continue;
+      const b=rowKeys.get(state.uri)?.get(o.block.start+':'+o.block.end+':'+o.block.rawHash);
+      if(b&&!seen.has(b.id)){seen.add(b.id);result.push({state,b});}
+    }
+    // Live dirty blocks must never disappear during asynchronous project reindex.
+    // Keep them visible until the updated include-order projection arrives.
+    for(const f of this.projectFiles){
+      const state=index.get(f.uri);if(!state)continue;
+      for(const b of state.blocks)if(!seen.has(b.id)&&(!b.orphan||state===active)){seen.add(b.id);result.push({state,b});}
+    }
+    return result;
+  }
+  private async openContinuous(s:State){
+    const active=s.uri,epoch=++this.projectEpoch;const project=await this.activeProject(s);
+    if(this.disposed||this.activeUri!==active||this.projectEpoch!==epoch)return;
+    const files=project.files.map(f=>({uri:vscode.Uri.file(f.path).toString(),label:f.label}));
+    for(const f of files){if(this.disposed||this.activeUri!==active||this.projectEpoch!==epoch)return;
+      if(f.uri===active||this.files.get(f.uri)&&!this.files.get(f.uri)!.doc.isClosed)continue;
+      const doc=await vscode.workspace.openTextDocument(vscode.Uri.parse(f.uri));
+      if(this.disposed||this.activeUri!==active||this.projectEpoch!==epoch)return;
+      if(doc.getText().length>textSizeLimit)continue;
+      await this.openDocument(doc,false,false,true);
+      const state=this.files.get(f.uri);
+      if(state){state.partialMode=true;state.viewportMode=true;void this.hydrateOnly(state,new Set());}
+    }
+    if(this.disposed||this.activeUri!==active||this.projectEpoch!==epoch)return;
+    this.projectRoot=vscode.Uri.file(project.entryPath).toString();this.projectSnapshot=project;this.projectFiles=files;
+    for(const f of files){const state=this.files.get(f.uri);if(state&&f.uri!==active){state.partialMode=true;state.viewportMode=true;}}
+    this.continuous=true;this.selectedBlockId=undefined;this.sendSnapshot();
+  }
+  private projectReindexTimer?:NodeJS.Timeout;
+  private scheduleProjectReindex(){
+    if(!this.continuous||!this.projectRoot||this.projectReindexTimer)return;
+    this.projectReindexTimer=setTimeout(async()=>{
+      this.projectReindexTimer=undefined;const active=this.current();if(!active||!this.continuous)return;
+      try{await this.openContinuous(active);}catch{this.sendSnapshot();}
+    },350);
+  }
+  private nextDraftRevision(s:State,b:Mirror){
+    return 1+Math.max(b.draft?.revision??0,...this.store.data.operations.filter(o=>o.uri===s.uri&&o.blockId===b.id).map(o=>o.revision),0);
+  }
+  private researchReady(s:State,b:Mirror){
+    return !this.disposed&&this.files.get(s.uri)===s&&!s.doc.isClosed&&!s.diskConflict&&!s.diskPending&&!s.initializing&&!b.orphan&&b.source.editable&&!this.store.error;
+  }
+  private async prepareResearchPolish(s:State,b:Mirror){
+    const action='polish',result=(ok:boolean,message?:string)=>this.researchResult(action,ok,message);
+    if(!this.researchReady(s,b)||b.draft||b.request||b.status==='applying')return result(false,'请先结束当前段落编辑。');
+    if(this.offline())return result(false,'离线模式不调用学术润色 API。');
+    const base=b.source,version=s.doc.version,req=new AbortController(),zh=b.chinese||modelText(base);
+    b.request=req;b.status='revising';this.sendSnapshot();
+    try{
+      const {p}=await this.provider(s.doc);if(!p.polish)throw new Error('当前模型不提供学术润色。');
+      const input=revisionModelInput({beforeEnglish:modelText(base),beforeChinese:zh,afterChinese:zh,blockId:b.id,slots:base.slots.map(x=>({id:x.id,text:x.text})),atoms:base.atoms.map(x=>({id:x.id,kind:x.kind,display:'[[LOCK_'+x.id+']]'}))},extractLatexComments(base.source));
+      const out=await this.withModelPermit(s,req.signal,()=>s.doc.version===version&&s.blocks.find(x=>x.id===b.id)?.request===req,()=>p.polish!(input,req.signal));
+      const live=s.blocks.find(x=>x.id===b.id);
+      if(!live||live.request!==req||live.draft||req.signal.aborted||s.doc.version!==version||live.source.rawHash!==base.rawHash||!this.researchReady(s,live)){if(live?.request===req){live.request=undefined;live.status=live.draft?'draft':live.chinese?'synced':'idle';}return result(false,'源码或编辑状态已变化，未接收迟到润色。');}
+      const safe=validateRevision(s.text,live.source,out.changes);
+      live.request=undefined;if(!safe.edits.length){live.status=live.chinese?'synced':'idle';return result(true,'模型没有提出安全的修改。');}
+      const revision=this.nextDraftRevision(s,live),draft:StoredDraft={uri:s.uri,id:live.id,kind:base.kind,source:base.source,sourceStart:base.start,sourceEnd:base.end,baseHash:base.rawHash,baseDocumentHash:hashText(s.text),baseChinese:zh,text:zh,revision,savedAt:Date.now(),operationType:'revise'};
+      const end=base.end+safe.edits.reduce((n,e)=>n+e.text.length-(e.end-e.start),0);
+      live.draft=draft;live.proposal={refreshAfter:true,operationType:'revise',operationId:randomUUID(),summary:'学术润色（须人工确认）：'+out.summary,englishBefore:base.source,englishAfter:safe.result.slice(base.start,end),uncertain:true,changes:out.changes,baseHash:base.rawHash,revision,draft:zh};
+      live.status='review';draft.preparedResearch={id:live.proposal.operationId,summary:live.proposal.summary,baseHash:base.rawHash,documentHash:hashText(s.text),start:base.start,end:base.end,changes:out.changes};this.store.putDraft(draft);await this.persist();await result(true,'已生成润色建议；核对事实和措辞后再确认写回。');
+    }catch(e){
+      const live=s.blocks.find(x=>x.id===b.id);if(live?.request===req){live.request=undefined;live.status=live.chinese?'synced':'idle';}
+      await result(false,safeError(e));
+    }
+  }
+  private async prepareResearchMerge(s:State,b:Mirror){
+    const action='merge',d=b.draft;
+    if(!d||d.explicitRichSource||d.operationType&&d.operationType!=='revise'||d.atomEdits?.length||!this.researchReady(s,b)||b.request||b.status==='applying'||b.source.kind!==d.kind)return this.researchResult(action,false,'该冲突涉及受保护的结构、公式或无法定位的源码，请保留草稿并手动核对。');
+    if(d.baseHash===b.source.rawHash){await this.revise(s,b);return this.researchResult(action,true,'原基准未变，可继续现有审阅。');}
+    if(hashText(d.source)!==d.baseHash)return this.researchResult(action,false,'原始共同基准不完整。');
+    const base=parseSource(d.source,s.uri).find(x=>x.start===0&&x.end===d.source.length&&x.kind===d.kind&&x.editable);
+    if(!base)return this.researchResult(action,false,'无法安全解析原基准。');
+    const req=new AbortController(),version=s.doc.version,current=b.source,prior=b.mergeCandidate;
+    b.request=req;b.status='revising';this.sendSnapshot();
+    try{
+      let proposed:string;
+      if(prior&&prior.baseHash===d.baseHash&&prior.revision===d.revision&&prior.draft===d.text&&prior.operationType==='revise'&&!prior.atomEdits?.length){
+        proposed=validateRevision(d.source,base,prior.changes).result;
+      }else{
+        if(this.offline())throw new OfflineTranslationMiss();
+        const {p}=await this.provider(s.doc);
+        const out=await this.withModelPermit(s,req.signal,()=>s.doc.version===version&&s.blocks.find(x=>x.id===b.id)?.request===req,()=>p.revise(revisionModelInput({beforeEnglish:modelText(base),beforeChinese:d.baseChinese,afterChinese:d.text,blockId:b.id,slots:base.slots.map(x=>({id:x.id,text:x.text})),atoms:base.atoms.map(x=>({id:x.id,kind:x.kind,display:'[[LOCK_'+x.id+']]'}))},extractLatexComments(base.source)),req.signal));
+        proposed=validateRevision(d.source,base,out.changes).result;
+      }
+      const live=s.blocks.find(x=>x.id===b.id);
+      if(!live||live.request!==req||req.signal.aborted||s.doc.version!==version||live.source.rawHash!==current.rawHash||live.draft?.revision!==d.revision||!this.researchReady(s,live)){if(live?.request===req){live.request=undefined;live.status='conflict';}return this.researchResult(action,false,'合并期间版本已改变，保留原草稿。');}
+      const merged=mergeRevision(d.source,current.source,proposed,s.uri);
+      if(merged.status==='conflict'){
+        live.request=undefined;live.status='conflict';live.reason='存在重叠或无法安全验证的英文/中文修改。原草稿保留。';
+        return this.researchResult(action,false,live.reason,merged.conflicts.map(c=>({title:c.reason,before:c.base,after:c.proposed,text:c.current})));
+      }
+      const next=parseSource(merged.result,s.uri).find(x=>x.start===0&&x.end===merged.result.length&&x.kind===current.kind&&x.editable);
+      if(!next||next.slots.length!==current.slots.length)throw new Error('合并造成结构变化。');
+      const changes:RevisionResult['changes']=[];
+      for(let i=0;i<current.slots.length;i++){const old=current.slots[i],n=next.slots[i];if(old.text!==n.text)changes.push({slotId:old.id,expectedOldText:old.text,replacement:n.text});}
+      const safe=validateRevision(s.text,current,changes),end=current.end+safe.edits.reduce((n,e)=>n+e.text.length-(e.end-e.start),0);
+      live.proposal={refreshAfter:true,operationType:'revise',operationId:randomUUID(),summary:'三方非重叠合并（明确确认后写回，并重新核对译文）',englishBefore:current.source,englishAfter:safe.result.slice(current.start,end),uncertain:true,changes,baseHash:current.rawHash,revision:d.revision,draft:d.text};
+      live.request=undefined;live.status='review';live.reason=undefined;d.preparedResearch={id:live.proposal.operationId,summary:live.proposal.summary,baseHash:current.rawHash,documentHash:hashText(s.text),start:current.start,end:current.end,changes};this.store.putDraft(d);await this.persist();await this.researchResult(action,true,'可安全合并不重叠的修改。确认前请检查英文差异。');
+    }catch(e){
+      const live=s.blocks.find(x=>x.id===b.id);if(live?.request===req){live.request=undefined;live.status='conflict';live.reason=safeError(e);}
+      await this.researchResult(action,false,safeError(e));
+    }
+  }
+  private async restoreResearchRevision(s:State,id:string){
+    const record=this.store.data.researchRevisions.find(r=>r.id===id&&r.uri===s.uri&&this.store.operation(id)?.status==='applied');
+    if(!record||this.store.error||s.diskConflict||s.diskPending||s.doc.isClosed||s.blocks.some(b=>b.draft))throw new Error('无可安全恢复的修订，或仍有待处理草稿。');
+    const base=s.doc.getText(),safe=inverseRevision(base,record);
+    const choice=await vscode.window.showWarningMessage('将精确还原所选修订的局部源码；保留其他字节。恢复后仍可撤销。',{modal:true},'确认恢复');if(choice!=='确认恢复')throw new Error('已取消恢复。');
+    const work=this.commitQueue.catch(()=>{}).then(async()=>{
+      if(this.disposed||this.files.get(s.uri)!==s||s.doc.isClosed||this.store.error||s.doc.getText()!==base||s.blocks.some(b=>b.draft)||s.diskConflict||s.diskPending)throw new Error('恢复前文件发生变化。');
+      const doc=s.doc,version=doc.version;const beforeHash=hashText(base),afterHash=hashText(safe.result);
+      const opId=randomUUID(),journal:StoredOperation={id:opId,uri:s.uri,blockId:record.blockId,baseHash:beforeHash,revision:1,beforeHash,afterHash,status:'pending',savedAt:Date.now()};
+      this.store.putOperation(journal);this.store.data.researchRevisions.push({id:opId,uri:s.uri,blockId:record.blockId,summary:'恢复修订',at:Date.now(),beforeHash,afterHash,fragments:revisionFragments(base,safe.edits)});await this.persist();
+      const editor=vscode.window.visibleTextEditors.find(e=>e.document===doc)??await vscode.window.showTextDocument(doc,{preserveFocus:true,preview:false});
+      const disk=hashText(new TextDecoder('utf-8').decode(await vscode.workspace.fs.readFile(doc.uri)));
+      if(this.disposed||this.files.get(s.uri)!==s||doc.isClosed||this.store.error||s.blocks.some(b=>b.draft)||s.diskConflict||s.diskPending||doc.version!==version||doc.getText()!==base||disk!==s.diskHash){journal.status='failed';await this.persist();throw new Error('恢复前源码或磁盘发生变化。');}
+      const ok=await editor.edit(builder=>{for(const e of safe.edits)builder.replace(new vscode.Range(doc.positionAt(e.start),doc.positionAt(e.end)),e.text);},{undoStopBefore:true,undoStopAfter:true});
+      if(!ok||doc.getText()!==safe.result){journal.status='failed';await this.persist();throw new Error('精确恢复失败。');}
+      journal.status='applied';this.reconcile(s,doc);this.store.addHistory({at:Date.now(),uri:s.uri,blockId:record.blockId,operationId:opId,summary:'恢复修订',status:'applied'});await this.persist();this.sendSnapshot();
+    });this.commitQueue=work;await work;
+  }
+    private prepareExplicitRich(s:State,b:Mirror,d:StoredDraft){
+    if(!d.explicitRichSource||s.doc.isClosed||s.diskConflict||s.diskPending||b.orphan||this.store.error||d.baseHash!==b.source.rawHash||d.baseDocumentHash!==hashText(s.text)){
+      b.status='conflict';b.reason='英文段落已经改变，原始 LaTeX 编辑草稿已保留。';return;
+    }
+    try{
+      const safe=validateExplicitRichEdit(s.text,b.source,d.explicitRichSource);
+      if(!safe.edits.length){b.status='draft';b.reason='未发现源码变化。';return;}
+      const end=b.source.end+safe.edits.reduce((n,e)=>n+e.text.length-(e.end-e.start),0);
+      const next=parseSource(safe.result,b.source.uri).find(x=>x.start===b.source.start&&x.end===end&&x.kind===b.source.kind);
+      const preserve=!!next&&!!b.chinese&&modelText(next)===modelText(b.source)&&atomsPreserved(modelText(next),b.chinese);
+      b.proposal={explicitRich:true,refreshAfter:!preserve,operationType:'revise',operationId:randomUUID(),summary:'用户主动编辑本段 LaTeX 公式、数值或正文（零模型请求；必须确认）',englishBefore:b.source.source,englishAfter:safe.result.slice(b.source.start,end),uncertain:true,changes:[],baseHash:d.baseHash,revision:d.revision,draft:d.text};
+      b.status='review';b.reason=undefined;
+    }catch(e){b.status='failed';b.reason=safeError(e);}
+  }
+  private async beginExplicitRich(s:State,b:Mirror,msg:any){
+    if(!this.researchReady(s,b)||!isExplicitRichParagraph(b.source)||b.draft||b.request||msg.baseHash!==b.source.rawHash||typeof msg.text!=='string'||msg.text.length>16384)throw new Error('该段含保护结构、待处理草稿或已变化，不能直接替换；请定位英文精确编辑。');
+    // Validate before durable staging, and again at confirmation after checking document hash.
+    validateExplicitRichEdit(s.text,b.source,msg.text);
+    const d:StoredDraft={uri:s.uri,id:b.id,kind:b.source.kind,source:b.source.source,sourceStart:b.source.start,sourceEnd:b.source.end,baseHash:b.source.rawHash,baseDocumentHash:hashText(s.text),baseChinese:b.chinese,text:b.chinese||modelText(b.source),explicitRichSource:msg.text,revision:this.nextDraftRevision(s,b),savedAt:Date.now(),operationType:'revise'};
+    b.draft=d;b.status='draft';this.store.putDraft(d);this.prepareExplicitRich(s,b,d);await this.persist();
+    await this.researchResult('richEdit',!!b.proposal,b.reason??'已生成确定性 LaTeX 修改，核对后确认。');
+  }
+  private readonly staticDiagnostics=vscode.languages.createDiagnosticCollection('bilingual-studio-static');
+  private readonly lintTimers=new Map<string,NodeJS.Timeout>();
+  private scheduleLint(s:State){
+    if(this.lintTimers.has(s.uri))clearTimeout(this.lintTimers.get(s.uri)!);
+    const timer=setTimeout(()=>{
+      this.lintTimers.delete(s.uri);if(this.disposed||s.doc.isClosed||this.files.get(s.uri)!==s)return;
+      if(!vscode.workspace.getConfiguration('bilingualStudio',s.doc.uri).get<boolean>('staticDiagnostics',true)){this.staticDiagnostics.delete(s.doc.uri);return;}
+      try{
+        const findings=lintLatex(s.text,s.uri).slice(0,300).map(f=>{
+          const d=new vscode.Diagnostic(new vscode.Range(s.doc.positionAt(f.start),s.doc.positionAt(f.end)),f.message,f.severity==='error'?vscode.DiagnosticSeverity.Error:f.severity==='warning'?vscode.DiagnosticSeverity.Warning:vscode.DiagnosticSeverity.Information);
+          d.source='Bilingual LaTeX Studio (静态)';d.code=f.code;return d;
+        });this.staticDiagnostics.set(s.doc.uri,findings);
+      }catch{this.staticDiagnostics.delete(s.doc.uri);}
+    },450);this.lintTimers.set(s.uri,timer);
+  }
   private async runTranslation(q:TranslationTask,b:Mirror,a:ActiveTranslation,cfg:ProviderConfig){
     const s=q.state,controller=a.controller,started=Date.now();let cacheHit=false;
     try{
       const input=this.translationInput(b),key=this.translationKey(cfg,b);
       const valid=(value:string)=>!!value.trim()&&atomsPreserved(input.text,value);
       const result=await this.memory.resolve({key,refreshId:q.refreshId,signal:controller.signal,validate:valid,
-        loadLegacy:()=>this.legacyTranslations.lookup(cfg,input,valid)},()=>this.generateTranslation(q,b,a,cfg,input));
-      cacheHit=result.cacheHit;const zh=result.value;
+        loadLegacy:()=>this.legacyTranslations.lookup(cfg,input,valid)},()=>this.generateIncremental(q,b,a,cfg,input));
+      cacheHit=result.cacheHit;if(cacheHit)void this.usage.recordCacheHit(1).catch(()=>{});const zh=result.value;
       const live=this.liveTranslation(q,a);
       if(!live){if(a.attempts)this.diagnostics?.cancel('translate',Date.now()-started);return;}
       if(!zh.trim()||!atomsPreserved(input.text,zh))throw new Error('译文锁定标记不完整，未覆盖原文。');
@@ -758,7 +1212,7 @@ export class StudioController implements vscode.Disposable {
         if(!this.providerRefreshTimer&&!s.translationPaused)this.queueTranslations(s,false,live.id);
         return;
       }
-      const reason=safeError(e);live.status='failed';live.reason=reason;live.request=undefined;
+      const reason=e instanceof OfflineTranslationMiss?'离线模式：本段暂无可验证历史译文，未请求 API。':safeError(e);live.status='failed';live.reason=reason;live.request=undefined;
       if(connectionFailure(e)){
         if(e instanceof ProviderError&&e.status===429)this.pauseTranslations(s,reason);
         else{
@@ -776,19 +1230,20 @@ export class StudioController implements vscode.Disposable {
     const cfg=vscode.workspace.getConfiguration('bilingualStudio',s?.doc.uri);
     return {type:'snapshot',documentUri:s?.uri??'',documentHash:s?hashText(s.text):'',version:s?.version??0,sessionEpoch:this.sessionEpoch,
       translationProgress:this.translationProgress(),references:s?.references,referenceVersion:s?.referenceVersion,mode:this.mode,providerMode:this.testProvider?'mock':cfg.get('providerMode','mock'),dirty:s?.doc.isDirty??false,notice:s?.notice??this.store.error,selectedBlockId:this.selectedBlockId,
-      projectFiles:this.projectFiles,history:this.store.data.history.slice(-30),
-      blocks:(s?.blocks??[]).map(b=>{const projection=this.readingProjection(b.source);const visibleSource=projection.source;const visibleMirror=(value:string)=>removeSourceCommentsFromMirrorText(value,projection.comments);const presentation=b.source.presentation;const display=(value:string|undefined,math=true)=>value===undefined?undefined:projectDisplayMacros(value,b.source.displayMacros,math);return ({id:b.id,kind:b.source.kind,presentation,source:visibleSource,displaySource:projection.displaySource,displayMacros:b.source.displayMacros,algorithms:b.orphan?[]:projection.algorithms,chinese:!b.source.editable&&presentation?.hidden&&!b.draft?'':!b.source.editable&&presentation?.text!==undefined&&!b.draft?presentation.text:!b.source.editable&&(!b.chinese||b.chinese===b.source.source)?visibleSource:visibleMirror(b.chinese||modelText(b.source)),translationReady:b.source.editable&&!!b.chinese,
+      projectFiles:this.projectFiles,history:this.store.data.history.slice(-30),research:this.researchSnapshot(s),
+      blocks:(s?this.snapshotPairs(s):[]).map(({state:s,b})=>{const active=s.uri===this.activeUri;const projection=this.readingProjection(b.source);const visibleSource=projection.source;const visibleMirror=(value:string)=>removeSourceCommentsFromMirrorText(value,projection.comments);const presentation=b.source.presentation;const display=(value:string|undefined,math=true)=>value===undefined?undefined:projectDisplayMacros(value,b.source.displayMacros,math);return ({id:b.id,sourceUri:b.source.uri,sourceVersion:s?.version,kind:b.source.kind,presentation,source:visibleSource,displaySource:projection.displaySource,displayMacros:b.source.displayMacros,algorithms:b.orphan?[]:projection.algorithms,chinese:!b.source.editable&&presentation?.hidden&&!b.draft?'':!b.source.editable&&presentation?.text!==undefined&&!b.draft?presentation.text:!b.source.editable&&(!b.chinese||b.chinese===b.source.source)?visibleSource:visibleMirror(b.chinese||modelText(b.source)),translationReady:b.source.editable&&!!b.chinese,
         figuresPending:s?.figurePreviews?.get(b.id)?.pending??false,figureCaption:s?.figurePreviews?.get(b.id)?.view.caption,figureDisplayCaption:display(s?.figurePreviews?.get(b.id)?.view.caption),figureReason:s?.figurePreviews?.get(b.id)?.view.reason,
         figures:(s?.figurePreviews?.get(b.id)?.images??[]).map(({assetPath,...graphic})=>({...graphic,displayCaption:display(graphic.caption),src:assetPath&&this.panel?this.panel.webview.asWebviewUri(vscode.Uri.file(assetPath)).toString():undefined})),
-        editable:!!(b.source.editable&&!b.orphan&&!s?.diskConflict&&!s?.diskPending&&!s?.initializing&&!this.store.error),reason:b.reason??b.source.reason,
-        inlineTargets:b.orphan||!b.source.editable||!s||s.doc.isClosed||s.diskConflict||s.diskPending||s.initializing||this.store.error||b.status==='applying'||b.status==='conflict'||(!!b.draft&&b.draft.operationType!=='revise')?[]:inlineTargets(b.source).map(target=>({...target,displayTex:target.kind==='formula'?display(target.tex):target.tex})),draftAtomEdits:b.draft?.operationType==='revise'?b.draft.atomEdits:undefined,draftBaseDocumentHash:b.draft?.baseDocumentHash,currentHash:b.source.rawHash,baseHash:b.draft?.baseHash??b.source.rawHash,status:b.status,draft:b.draft?(['formula','table'].includes(b.draft.operationType??'')?stripLatexComments(b.draft.text):visibleMirror(b.draft.text)):undefined,draftKind:b.draft?.operationType??'revise',draftFormulaId:b.draft?.operationType==='formula'?b.draft.formulaId:undefined,draftTableId:b.draft?.operationType==='table'?b.draft.tableId:undefined,draftCellId:b.draft?.operationType==='table'?b.draft.cellId:undefined,revision:b.draft?.revision??0,
-        formulas:b.orphan||['table','figure','algorithm'].includes(b.source.kind)?[]:formulaTargets(b.source).map(target=>({...target,displayTex:display(target.tex),editable:!!(s&&!s.doc.isClosed&&!s.diskConflict&&!s.diskPending&&!s.initializing&&!this.store.error&&b.status!=='applying'&&b.status!=='conflict'&&(!b.draft||b.draft.operationType==='formula'&&b.draft.formulaId===target.id&&b.draft.baseHash===b.source.rawHash&&b.draft.baseDocumentHash===hashText(s.text)))})),
+        editable:!!(active&&b.source.editable&&!b.orphan&&!s?.diskConflict&&!s?.diskPending&&!s?.initializing&&!this.store.error),reason:b.reason??b.source.reason,
+        inlineTargets:!active||b.orphan||!b.source.editable||!s||s.doc.isClosed||s.diskConflict||s.diskPending||s.initializing||this.store.error||b.status==='applying'||b.status==='conflict'||(!!b.draft&&b.draft.operationType!=='revise')?[]:inlineTargets(b.source).map(target=>({...target,displayTex:target.kind==='formula'?display(target.tex):target.tex})),draftAtomEdits:b.draft?.operationType==='revise'?b.draft.atomEdits:undefined,draftBaseDocumentHash:b.draft?.baseDocumentHash,currentHash:b.source.rawHash,baseHash:b.draft?.baseHash??b.source.rawHash,status:b.status,draft:b.draft?(['formula','table'].includes(b.draft.operationType??'')?stripLatexComments(b.draft.text):visibleMirror(b.draft.text)):undefined,draftExplicitRichSource:active?b.draft?.explicitRichSource:undefined,draftKind:b.draft?.operationType??'revise',draftFormulaId:b.draft?.operationType==='formula'?b.draft.formulaId:undefined,draftTableId:b.draft?.operationType==='table'?b.draft.tableId:undefined,draftCellId:b.draft?.operationType==='table'?b.draft.cellId:undefined,revision:b.draft?.revision??0,
+        formulas:b.orphan||['table','figure','algorithm'].includes(b.source.kind)?[]:formulaTargets(b.source).map(target=>({...target,displayTex:display(target.tex),editable:!!(active&&s&&!s.doc.isClosed&&!s.diskConflict&&!s.diskPending&&!s.initializing&&!this.store.error&&b.status!=='applying'&&b.status!=='conflict'&&(!b.draft||b.draft.operationType==='formula'&&b.draft.formulaId===target.id&&b.draft.baseHash===b.source.rawHash&&b.draft.baseDocumentHash===hashText(s.text)))})),
         tables:b.orphan?[]:tableViews(b.source).map(table=>({...table,displayCaption:display(table.caption),rows:table.rows.map(row=>({...row,cells:row.cells.map(cell=>({...cell,displayTex:display(cell.tex),
-          editable:!!(cell.editable&&s&&!s.doc.isClosed&&!s.diskConflict&&!s.diskPending&&!s.initializing&&!this.store.error&&b.status!=='applying'&&b.status!=='conflict'&&
+          editable:!!(active&&cell.editable&&s&&!s.doc.isClosed&&!s.diskConflict&&!s.diskPending&&!s.initializing&&!this.store.error&&b.status!=='applying'&&b.status!=='conflict'&&
             (!b.draft||b.draft.operationType==='table'&&b.draft.tableId===table.id&&b.draft.cellId===cell.id&&b.draft.baseHash===b.source.rawHash&&b.draft.baseDocumentHash===hashText(s.text)))
         }))}))})),
-        canInsert:b.source.kind==='paragraph'&&b.source.editable&&!b.draft&&!b.orphan&&!s?.diskConflict&&!s?.diskPending,
-        canDelete:b.source.kind==='paragraph'&&b.source.editable&&!b.draft&&!b.orphan&&!s?.diskConflict&&!s?.diskPending&&b.source.atoms.every(a=>a.kind==='whitespace'),
+        canRichEdit:active&&!b.draft&&!b.orphan&&isExplicitRichParagraph(b.source)&&!s.diskConflict&&!s.diskPending&&!this.store.error,
+        canInsert:active&&b.source.kind==='paragraph'&&b.source.editable&&!b.draft&&!b.orphan&&!s?.diskConflict&&!s?.diskPending,
+        canDelete:active&&b.source.kind==='paragraph'&&b.source.editable&&!b.draft&&!b.orphan&&!s?.diskConflict&&!s?.diskPending&&b.source.atoms.every(a=>a.kind==='whitespace'),
         lastAppliedOperationId:this.store.data.operations.filter(o=>o.uri===s?.uri&&o.blockId===b.id&&o.status==='applied').at(-1)?.id,
         lastAppliedRevision:this.store.data.operations.filter(o=>o.uri===s?.uri&&o.blockId===b.id&&o.status==='applied').at(-1)?.revision,
         proposal:b.proposal?{operationType:b.proposal.operationType,atomEdits:b.proposal.atomEdits,operationId:b.proposal.operationId,summary:visibleMirror(b.proposal.summary),englishBefore:stripLatexComments(b.proposal.englishBefore),englishAfter:stripLatexComments(b.proposal.englishAfter),uncertain:b.proposal.uncertain}:undefined,
@@ -802,7 +1257,7 @@ export class StudioController implements vscode.Disposable {
   }
   private ensurePanel(){
     if(this.panel){this.panel.reveal(undefined,true);return;}
-    this.panel=vscode.window.createWebviewPanel('bilingualStudio.mirror','中文论文镜像',vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[vscode.Uri.joinPath(this.context.extensionUri,'media'),vscode.Uri.joinPath(this.context.extensionUri,'legacy','media'),vscode.Uri.file(this.figureAssets.directory)]});
+    this.panel=vscode.window.createWebviewPanel('bilingualStudio.mirror','中文论文镜像',vscode.ViewColumn.Beside,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[vscode.Uri.joinPath(this.context.extensionUri,'media'),vscode.Uri.joinPath(this.context.extensionUri,'public-assets'),vscode.Uri.joinPath(this.context.extensionUri,'legacy','media'),vscode.Uri.file(this.figureAssets.directory)]});
     this.setupPanel(this.panel);
   }
   restorePanel(panel:vscode.WebviewPanel){
@@ -824,7 +1279,7 @@ export class StudioController implements vscode.Disposable {
   }
   private async saveDraft(s:State,b:Mirror,m:any):Promise<boolean>{
     if(typeof m.text!=='string'||m.text.length>100000||typeof m.baseHash!=='string'||!Number.isSafeInteger(m.revision)||m.revision<1)return false;
-    if(!b.source.editable&&!b.draft||b.status==='applying'||b.draft?.operationType&&b.draft.operationType!=='revise')return false;
+    if(!b.source.editable&&!b.draft||b.status==='applying'||b.draft?.explicitRichSource||b.draft?.operationType&&b.draft.operationType!=='revise')return false;
     // Older webviews do not know this field; never silently erase a staged
     // list on their behalf. A modern explicit [] means clear the atom draft.
     const atomEdits=normalizedInlineEdits(m.atomEdits===undefined?b.draft?.atomEdits:m.atomEdits);
@@ -838,7 +1293,7 @@ export class StudioController implements vscode.Disposable {
     // Keep the original common base forever until the user discards / resolves the conflict.
     const baseHash=b.draft?.baseHash??m.baseHash,baseChinese=b.draft?.baseChinese??removeSourceCommentsFromMirrorText(b.chinese,this.readingProjection(b.source).comments);
     if(b.draft&&(m.baseHash!==baseHash||m.baseDocumentHash!==undefined&&b.draft.baseDocumentHash!==undefined&&m.baseDocumentHash!==b.draft.baseDocumentHash))return false;
-    b.request?.abort();b.request=undefined;b.proposal=undefined;
+    b.request?.abort();b.request=undefined;b.proposal=undefined;b.mergeCandidate=undefined;
     b.draft={operationType:'revise',uri:s.uri,id:b.id,kind:b.source.kind,source:b.draft?.source??b.source.source,sourceStart:b.draft?.sourceStart??b.source.start,sourceEnd:b.draft?.sourceEnd??b.source.end,baseHash,baseDocumentHash:b.draft?.baseDocumentHash??m.baseDocumentHash??hashText(s.text),baseChinese,text:m.text,atomEdits,revision:m.revision,savedAt:Date.now()};
     b.status=baseHash===b.source.rawHash&&!b.orphan&&!s.diskConflict&&!s.diskPending&&(!atomEdits.length||b.draft.baseDocumentHash===hashText(s.text))?'draft':'conflict';
     b.reason=b.status==='conflict'?'英文已变化，草稿已保留；请重新核对英文。':undefined;
@@ -847,6 +1302,7 @@ export class StudioController implements vscode.Disposable {
   private async revise(s:State,b:Mirror){
     const d=b.draft;
     if(b.status==='revising'&&b.request&&!b.request.signal.aborted)return;
+    if(d?.explicitRichSource){this.prepareExplicitRich(s,b,d);this.sendSnapshot();return;}
     if(d?.operationType==='formula'){this.prepareFormulaProposal(s,b);this.sendSnapshot();return;}
     if(d?.operationType==='table'){this.prepareTableProposal(s,b);this.sendSnapshot();return;}
     if(d?.operationType==='insert'||d?.operationType==='delete'){await this.reviseStructure(s,b);return;}
@@ -888,8 +1344,8 @@ export class StudioController implements vscode.Disposable {
     try{
       const {cfg,p}=await this.provider(s.doc);
       if(req.signal.aborted||s.diskConflict||s.diskPending||s.doc.isClosed){this.diagnostics?.cancel('revise',Date.now()-started);return;}
-      const out=await p.revise(revisionModelInput({beforeEnglish:src,beforeChinese:d.baseChinese,afterChinese:d.text,blockId:b.id,
-        slots:b.source.slots.map(x=>({id:x.id,text:x.text})),atoms:b.source.atoms.map(x=>({id:x.id,kind:x.kind,display:'[[LOCK_'+x.id+']]'}))},extractLatexComments(b.source.source)),req.signal);
+      const out=await this.withModelPermit(s,req.signal,()=>s.blocks.find(x=>x.id===b.id)?.request===req,()=>p.revise(revisionModelInput({beforeEnglish:src,beforeChinese:d.baseChinese,afterChinese:d.text,blockId:b.id,
+        slots:b.source.slots.map(x=>({id:x.id,text:x.text})),atoms:b.source.atoms.map(x=>({id:x.id,kind:x.kind,display:'[[LOCK_'+x.id+']]'}))},extractLatexComments(b.source.source)),req.signal));
       const live=s.blocks.find(x=>x.id===b.id);
       if(!live||live.request!==req||req.signal.aborted||live.draft?.revision!==d.revision||live.draft.text!==d.text||!sameInlineEdits(live.draft.atomEdits,explicit)||explicit.length>0&&d.baseDocumentHash!==hashText(s.doc.getText())||live.source.rawHash!==d.baseHash||live.orphan||s.diskConflict||s.diskPending||s.doc.isClosed){this.diagnostics?.cancel('revise',Date.now()-started);return;}
       const safe=explicit.length?validateInlineRevision(s.doc.getText(),live.source,out.changes,explicit):validateRevision(s.doc.getText(),live.source,out.changes);
@@ -1022,7 +1478,7 @@ export class StudioController implements vscode.Disposable {
         const {p}=await this.provider(s.doc);
         if(request.signal.aborted||s.diskConflict||s.diskPending||s.doc.isClosed){this.diagnostics?.cancel(phase,Date.now()-started);return;}
         if(!p.createProse)throw new Error('当前模型服务未提供新增段落能力。');
-        const result=await p.createProse(createProseModelInput({chinese:d.text,context:modelText(b.source),blockId:b.id},extractLatexComments(b.source.source)),request.signal);
+        const result=await this.withModelPermit(s,request.signal,()=>s.blocks.find(x=>x.id===b.id)?.request===request,()=>p.createProse!(createProseModelInput({chinese:d.text,context:modelText(b.source),blockId:b.id},extractLatexComments(b.source.source)),request.signal));
         english=result.english.trim();summary=result.summary;
         if(!english)throw new Error('没有可用的新增英文段落，中文草稿已保留。');
       }
@@ -1047,32 +1503,34 @@ export class StudioController implements vscode.Disposable {
     const work=this.commitQueue.catch(()=>{}).then(async()=>{
       const old=this.store.operation(id);
       if(old){if(old.uri!==s.uri)return;if(old.status==='pending'){old.status=hashText(s.doc.getText())===old.afterHash?'applied':'failed';await this.persist();}this.ack(s,b,id,old.status==='applied'?'applied':'conflict');return;}
-      if(!b||!b.proposal||b.proposal.operationId!==id)return;
+      if(!b||this.disposed||this.files.get(s.uri)!==s||s.doc.isClosed)return;
+      b=s.blocks.find(x=>x.id===b!.id);if(!b||!b.proposal||b.proposal.operationId!==id)return;
       const p=b.proposal,d=b.draft;
-      if(!d||b.orphan||s.diskConflict||s.diskPending||s.doc.isClosed||d.revision!==p.revision||d.text!==p.draft||b.source.rawHash!==p.baseHash||this.store.error||
+      if(!d||(p.explicitRich&&(!d.explicitRichSource||d.baseDocumentHash!==hashText(s.doc.getText())))||b.orphan||s.diskConflict||s.diskPending||s.doc.isClosed||d.revision!==p.revision||d.text!==p.draft||b.source.rawHash!==p.baseHash||this.store.error||
         (p.operationType==='revise'&&(!sameInlineEdits(d.atomEdits,p.atomEdits)||(d.atomEdits?.length??0)>0&&d.baseDocumentHash!==hashText(s.doc.getText())))||
         (p.operationType==='formula'&&(d.operationType!=='formula'||!p.formulaId||p.formulaId!==d.formulaId||d.baseDocumentHash!==hashText(s.doc.getText())))||
         (p.operationType==='table'&&(d.operationType!=='table'||!p.tableId||!p.cellId||p.tableId!==d.tableId||p.cellId!==d.cellId||
           b.source.kind!=='table'||b.source.editable||d.baseDocumentHash!==hashText(s.doc.getText())))){
         b.status='conflict';b.reason='确认过期，源文或草稿已变化。';b.proposal=undefined;this.ack(s,b,id,'conflict');this.sendSnapshot();return;
       }
-      const fail=(reason:string)=>{b.status='conflict';b.reason=reason;b.proposal=undefined;this.ack(s,b,id,'conflict');this.sendSnapshot();};
+      const fail=(reason:string)=>{const live=s.blocks.find(x=>x.id===b!.id);if(live&&live.draft===d&&(live.proposal===p||live.status==='applying')){live.status='conflict';live.reason=reason;live.proposal=undefined;}this.ack(s,live??b,id,'conflict');this.sendSnapshot();};
       try{
         const doc=s.doc,orig=doc.getText(),version=doc.version;
-        const safe=p.operationType==='insert'?validateInsertParagraph(orig,b.source,p.newEnglish??''):p.operationType==='delete'?validateDeleteParagraph(orig,b.source):
+        const safe=p.explicitRich&&d.explicitRichSource?validateExplicitRichEdit(orig,b.source,d.explicitRichSource):p.operationType==='insert'?validateInsertParagraph(orig,b.source,p.newEnglish??''):p.operationType==='delete'?validateDeleteParagraph(orig,b.source):
           p.operationType==='formula'?validateFormulaEdit(orig,b.source,p.formulaId!,d.text):
           p.operationType==='table'?validateTableCellEdit(orig,b.source,p.tableId!,p.cellId!,d.text):
           p.operationType==='revise'&&d.atomEdits?.length?validateInlineRevision(orig,b.source,p.changes,d.atomEdits):validateRevision(orig,b.source,p.changes);
         const journal:StoredOperation={id,uri:s.uri,blockId:b.id,baseHash:d.baseHash,revision:d.revision,beforeHash:hashText(orig),afterHash:hashText(safe.result),status:'pending',savedAt:Date.now()};
-        this.store.putOperation(journal);await this.persist();
+        b.status='applying';this.sendSnapshot();this.store.putOperation(journal);if(safe.edits.length)this.store.data.researchRevisions.push({id,uri:s.uri,blockId:b.id,summary:p.summary,at:Date.now(),beforeHash:journal.beforeHash,afterHash:journal.afterHash,fragments:revisionFragments(orig,safe.edits)});await this.persist();
         // Persisting intent can take time. Revalidate immediately before creating the VS Code edit.
         const editor=safe.edits.length?vscode.window.visibleTextEditors.find(e=>e.document===doc)??await vscode.window.showTextDocument(doc,{preserveFocus:true,preview:false}):undefined;
         let currentDisk:string|undefined;
         try{currentDisk=hashText(new TextDecoder('utf-8').decode(await vscode.workspace.fs.readFile(doc.uri)));}catch{/* cannot safely confirm a disk state */}
-        if(!currentDisk||!s.diskHash||currentDisk!==s.diskHash||doc.version!==version||doc.getText()!==orig||s.diskConflict||s.diskPending||b.draft?.revision!==p.revision){
+        const latest=s.blocks.find(x=>x.id===b!.id);
+        if(this.disposed||this.files.get(s.uri)!==s||doc.isClosed||!latest||latest.draft!==d||latest.proposal!==p||latest.source.rawHash!==p.baseHash||!currentDisk||!s.diskHash||currentDisk!==s.diskHash||doc.version!==version||doc.getText()!==orig||s.diskConflict||s.diskPending||this.store.error){
           journal.status='failed';await this.persist();fail('准备回写时发现英文或中文已有变化，未执行编辑。');return;
         }
-        b.status='applying';s.commit={id,blockId:b.id,afterHash:journal.afterHash,targetStart:b.source.start,targetEnd:p.operationType==='insert'?b.source.end:p.operationType==='delete'?-1:b.source.end+safe.edits.reduce((n,e)=>n+e.text.length-(e.end-e.start),0),targetKind:b.source.kind};this.sendSnapshot();
+        b=latest;b.status='applying';s.commit={id,blockId:b.id,afterHash:journal.afterHash,targetStart:b.source.start,targetEnd:p.operationType==='insert'?b.source.end:p.operationType==='delete'?-1:b.source.end+safe.edits.reduce((n,e)=>n+e.text.length-(e.end-e.start),0),targetKind:b.source.kind};this.sendSnapshot();
         let applied=true;
         if(safe.edits.length){
           applied=await editor!.edit(builder=>{
@@ -1084,7 +1542,7 @@ export class StudioController implements vscode.Disposable {
         }
         // Event handlers reconcile the buffer; explicitly reconcile if the event was not observed.
         this.reconcile(s,doc);s.commit=undefined;
-        const live=s.blocks.find(x=>x.id===b.id);
+        const live=s.blocks.find(x=>x.id===b!.id);
         let formulaPreserved=false;
         if(live&&!live.orphan&&p.operationType!=='delete'){
           if(p.operationType==='formula'){
@@ -1099,7 +1557,7 @@ export class StudioController implements vscode.Disposable {
           }else{
             live.chinese=p.operationType==='insert'?d.baseChinese:d.text;live.status=live.source.editable?'synced':'readonly';
           }
-          live.draft=undefined;live.proposal=undefined;live.reason=undefined;
+          live.draft=undefined;live.proposal=undefined;live.mergeCandidate=undefined;live.reason=undefined;
         }else if(live){s.blocks=s.blocks.filter(x=>x!==live);}
         let authored=(p.operationType==='revise'||p.operationType==='formula'&&formulaPreserved)&&live&&!live.orphan?live:undefined;
         if(p.operationType==='insert'){
@@ -1107,6 +1565,7 @@ export class StudioController implements vscode.Disposable {
           const inserted=s.blocks.find(n=>n.source.kind==='paragraph'&&n.source.start>=e.start&&n.source.end<=e.start+e.text.length&&n.source.source.trim()===p.newEnglish);
           if(inserted){inserted.chinese=d.text;inserted.status='synced';authored=inserted;}
         }
+        if(p.refreshAfter&&live?.source.editable){live.chinese='';live.translationOrigin=undefined;live.status='idle';authored=undefined;}
         if(authored){
           authored.translationOrigin='author';authored.autoTracked=true;
           this.store.data.committed.push({uri:s.uri,hash:authored.source.rawHash,start:authored.source.start,end:authored.source.end,documentHash:hashText(s.doc.getText()),chinese:authored.chinese,at:Date.now()});
@@ -1122,7 +1581,7 @@ export class StudioController implements vscode.Disposable {
         }
         s.notice=s.doc.isDirty?'已安全回写到英文编辑缓冲区。按 Ctrl+S 保存后，Codex 读取到磁盘新内容。':'已同步。';
         this.ack(s,live??b,id,'applied');this.sendSnapshot();
-        if(p.operationType==='formula'&&live?.source.editable&&!formulaPreserved)this.queueTranslations(s,false,live.id);
+        if(live?.source.editable&&(p.refreshAfter||p.operationType==='formula'&&!formulaPreserved))this.queueTranslations(s,false,live.id);
       }catch(e){s.commit=undefined;fail('写回拒绝：'+safeError(e));}
     });
     this.commitQueue=work;await work;
@@ -1130,7 +1589,7 @@ export class StudioController implements vscode.Disposable {
   private async discard(s:State,b:Mirror){
     if(b.status==='applying')return;
     const op=b.proposal?.operationId??'discard',priorDraft=b.draft;
-    b.request?.abort();b.draft=undefined;b.proposal=undefined;b.reason=undefined;
+    b.request?.abort();b.draft=undefined;b.proposal=undefined;b.mergeCandidate=undefined;b.reason=undefined;
     this.store.deleteDraft(s.uri,b.id);await this.persist();
     if(b.orphan)s.blocks=s.blocks.filter(x=>x!==b);
     else if(!b.source.editable){b.chinese=b.source.source;b.status='readonly';}
@@ -1159,6 +1618,9 @@ export class StudioController implements vscode.Disposable {
       }
       this.sendSnapshot();return;
     }
+    if(type==='researchAction'){await this.researchAction(msg);return;}
+    if(type==='viewport'){this.updateViewport(msg);return;}
+    if(type==='revealText'){await this.revealText(msg);return;}
     if(type==='settings'){await vscode.commands.executeCommand('bilingualStudio.configure');return;}
     if(type==='setMode'){
       if(msg.mode==='confirm'||msg.mode==='auto'){
@@ -1167,7 +1629,7 @@ export class StudioController implements vscode.Disposable {
       }return;
     }
     if(type==='selectFile'&&typeof msg.uri==='string'){
-      if(this.projectFiles.some(x=>x.uri===msg.uri)){const doc=await vscode.workspace.openTextDocument(vscode.Uri.parse(msg.uri));await this.openDocument(doc,false);}
+      if(this.projectFiles.some(x=>x.uri===msg.uri)){const doc=await vscode.workspace.openTextDocument(vscode.Uri.parse(msg.uri));await this.openDocument(doc,false,!this.continuous);if(this.continuous){const state=this.files.get(msg.uri);if(state){state.partialMode=true;state.viewportMode=true;this.sendSnapshot();}}}
       return;
     }
     if(type==='stop'){
@@ -1178,7 +1640,7 @@ export class StudioController implements vscode.Disposable {
       return;
     }
     if(type==='refresh'){const s=this.current();if(s){
-      this.reconcile(s,s.doc);this.updateFigures(s,true);void this.updateReferences(s);s.partialMode=false;s.translationPaused=undefined;
+      this.reconcile(s,s.doc);this.updateFigures(s,true);void this.updateReferences(s);s.partialMode=false;s.viewportMode=false;s.translationPaused=undefined;
       if(s.notice?.startsWith('翻译暂停：')||s.notice?.startsWith('翻译已停止'))s.notice=undefined;
       for(const b of s.blocks)if(b.status==='failed'&&b.source.editable&&!b.draft&&!b.orphan&&!b.request){
         b.status=b.chinese&&atomsPreserved(modelText(b.source),b.chinese)?'synced':'idle';b.reason=undefined;
@@ -1194,7 +1656,7 @@ export class StudioController implements vscode.Disposable {
       if(msg.documentUri!==undefined&&msg.documentUri!==s.uri)return;
       const hit=this.findBlock(msg);await this.confirm(s,hit?.b,msg.operationId);return;
     }
-    const hit=this.findBlock(msg);if(!hit)return;
+    const hit=(type==='reveal'||type==='revealAtom')?this.researchBlock(msg):this.findBlock(msg);if(!hit)return;
     const {b}=hit;
     if(type==='draft'||type==='edit'){
       if(await this.saveDraft(hit.s,b,msg)&&type==='edit'){
@@ -1223,40 +1685,23 @@ export class StudioController implements vscode.Disposable {
     }
   }
   async openProject(doc:vscode.TextDocument){
-    await this.openDocument(doc,false);
-    const root=await fs.realpath(vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.fsPath??path.dirname(doc.uri.fsPath));
-    this.projectRoot=doc.uri.toString();const out:Array<{uri:string,label:string}>=[],seen=new Set<string>(),warnings:string[]=[];
-    const inside=(f:string)=>{const r=path.relative(root,f);return !!r&&!r.startsWith('..'+path.sep)&&r!=='..'&&!path.isAbsolute(r);};
-    const walk=async(uri:vscode.Uri,depth:number)=>{
-      if(depth>30||out.length>128){warnings.push('引用层级/文件数量超出安全上限');return;}
-      let actual:string;try{actual=await fs.realpath(uri.fsPath);}catch{warnings.push('引用文件不存在');return;}
-      if(!inside(actual)){warnings.push('已忽略工作区外部引用');return;}
-      const key=vscode.Uri.file(actual).toString();if(seen.has(key)){warnings.push('发现重复或循环引用');return;}seen.add(key);
-      out.push({uri:key,label:path.relative(root,actual)});
-      const buffer=vscode.workspace.textDocuments.find(d=>d.uri.toString()===key);
-      let raw='';try{raw=buffer?.getText()??await fs.readFile(actual,'utf8');}catch{return;}
-      // Accept only literal, line-level input/include commands, outside comments and unsafe environments.
-      for(const b of parseSource(raw,key)){
-        if(!b.source.trim().startsWith('\\input')&&!b.source.trim().startsWith('\\include'))continue;
-        const m=/^\\(?:input|include)\s*\{([A-Za-z0-9_.\/-]+)\}\s*(?:%[^\r\n]*)?\s*$/.exec(b.source.trim());
-        if(!m||path.isAbsolute(m[1]))continue;
-        const target=path.resolve(path.dirname(actual),m[1].endsWith('.tex')?m[1]:m[1]+'.tex');
-        if(inside(target))await walk(vscode.Uri.file(target),depth+1);
-      }
-    };
-    await walk(doc.uri,0);this.projectFiles=out;
-    const s=this.current();if(s&&warnings.length)s.notice='工程索引：'+[...new Set(warnings)].join('；');
+    await this.openDocument(doc,false);const epoch=++this.projectEpoch;
+    const project=await this.researchProject(doc);
+    if(this.disposed||this.activeUri!==doc.uri.toString()||this.projectEpoch!==epoch)return;
+    this.projectRoot=vscode.Uri.file(project.entryPath).toString();this.projectSnapshot=project;
+    this.projectFiles=project.files.map(f=>({uri:vscode.Uri.file(f.path).toString(),label:f.label}));this.continuous=false;
+    const state=this.current();if(state&&project.warnings.length)state.notice='工程索引：'+[...new Set(project.warnings)].join('；');
     this.ensurePanel();this.sendSnapshot();
   }
   async clearTranslationCache(){await vscode.window.showInformationMessage('长期翻译记录已保护，不会整篇清空。要更新某处译文，请选中段落后右键重新翻译。');}
   async movePanelToWindow(){if(!this.panel){await this.notice('请先打开中文镜像。');return;}this.panel.reveal(undefined,false);await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');}
-  async flushPersistence(){await this.persist();await this.store.flush();}
+  async flushPersistence(){await this.persist();await this.store.flush();await this.usage.flush();}
   async reopenForTests(){
     const s=this.current();if(!s)return;
     await this.flushPersistence();for(const b of s.blocks)b.request?.abort();if(s.timer)clearTimeout(s.timer);this.files.delete(s.uri);await this.openDocument(s.doc,false);
   }
   dispose(){
-    this.disposed=true;if(this.progressPoll)clearInterval(this.progressPoll);if(this.translationSnapshotTimer)clearTimeout(this.translationSnapshotTimer);this.translationQueue=[];if(this.providerRefreshTimer)clearTimeout(this.providerRefreshTimer);for(const s of this.files.values()){if(s.timer)clearTimeout(s.timer);for(const b of s.blocks)b.request?.abort();}
+    this.disposed=true;if(this.projectReindexTimer)clearTimeout(this.projectReindexTimer);for(const t of this.lintTimers.values())clearTimeout(t);this.lintTimers.clear();if(this.progressPoll)clearInterval(this.progressPoll);if(this.translationSnapshotTimer)clearTimeout(this.translationSnapshotTimer);this.translationQueue=[];if(this.providerRefreshTimer)clearTimeout(this.providerRefreshTimer);for(const s of this.files.values()){if(s.timer)clearTimeout(s.timer);for(const b of s.blocks)b.request?.abort();}
     for(const d of this.subscriptions)d.dispose();this.panel?.dispose();void this.store.flush().catch(()=>{});
   }
 }

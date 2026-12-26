@@ -3,9 +3,10 @@ import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import type { InlineEdit } from '../core/inlineEdit';
+import type { ResearchAnnotation,ResearchRevision } from './researchState';
 
 export interface StoredDraft {
-  atomEdits?:InlineEdit[];
+  atomEdits?:InlineEdit[];explicitRichSource?:string;preparedResearch?:{id:string;summary:string;baseHash:string;documentHash:string;start:number;end:number;changes:import('../core/safety').RevisionChange[]};
   uri:string; id:string; kind:string; source:string; sourceStart:number; sourceEnd:number;
   baseHash:string; baseDocumentHash?:string; baseChinese:string; text:string; revision:number; savedAt:number; operationType?:'revise'|'insert'|'delete'|'formula'|'table'; formulaId?:string; tableId?:string; cellId?:string;
 }
@@ -15,9 +16,10 @@ export interface StoredOperation {
 }
 export interface StoreData {
   version:1; drafts:StoredDraft[]; operations:StoredOperation[];
+  annotations:ResearchAnnotation[]; researchRevisions:ResearchRevision[]; projectGlossaries:Record<string,Record<string,string>>;
   translations:unknown; committed:Array<{uri:string,hash:string,start:number,end:number,documentHash:string,chinese:string,at:number}>; history:Array<{at:number,uri:string,blockId:string,operationId:string,summary:string,status:string}>;
 }
-const empty = ():StoreData=>({version:1,drafts:[],operations:[],translations:[],committed:[],history:[]});
+const empty = ():StoreData=>({version:1,drafts:[],operations:[],translations:[],committed:[],history:[],annotations:[],researchRevisions:[],projectGlossaries:{}});
 export class LocalStore {
   data:StoreData=empty();
   private queue:Promise<void>=Promise.resolve();
@@ -32,6 +34,7 @@ export class LocalStore {
       const q=JSON.parse(await fs.readFile(this.filename,'utf8'));
       if(q.version!==1||!Array.isArray(q.drafts)||!Array.isArray(q.operations)||!Array.isArray(q.history))throw new Error('Unsupported state');
       this.data={...empty(),...q};if(!Array.isArray(this.data.committed))this.data.committed=[];
+      if(!Array.isArray(this.data.annotations)||!Array.isArray(this.data.researchRevisions)||!this.data.projectGlossaries||typeof this.data.projectGlossaries!=='object'||Array.isArray(this.data.projectGlossaries))throw new Error('Invalid research metadata');
     }catch(e:any){
       if(e?.code!=='ENOENT'){
         // Never overwrite an unreadable store. Preserve it for user recovery.

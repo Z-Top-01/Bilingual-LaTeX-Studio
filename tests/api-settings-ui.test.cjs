@@ -229,7 +229,7 @@ test('settings host persists concurrency without touching provider mode, credent
  const config={providerMode:'openai',baseUrl:'https://example.invalid/v1',model:'model-fixture',timeoutMs:60000,translationConcurrency:30};
  const updates=[],stored=[],consentUpdates=[],output=[];let createdProviders=0;
  const panel={webview:{postMessage:async m=>{output.push(m);return true;},onDidReceiveMessage:()=>{}},onDidDispose:()=>{},dispose:()=>{}};
- const vs={workspace:{getConfiguration:()=>({get:(k,d)=>config[k]??d,update:async(k,v,target)=>{updates.push([k,v,target]);config[k]=v;}})},ConfigurationTarget:{Global:1},ViewColumn:{Active:1},Uri:{joinPath:(...x)=>x.join('/')},window:{createWebviewPanel:()=>panel}};
+ const vs={workspace:{onDidChangeConfiguration:()=>({dispose(){}}),getConfiguration:()=>({get:(k,d)=>config[k]??d,update:async(k,v,target)=>{updates.push([k,v,target]);config[k]=v;}})},ConfigurationTarget:{Global:1},ViewColumn:{Active:1},Uri:{joinPath:(...x)=>x.join('/')},window:{createWebviewPanel:()=>panel}};
  class FakeProviderError extends Error{}
  const mockRequire=name=>{
   if(name==='vscode')return vs;
@@ -237,6 +237,7 @@ test('settings host persists concurrency without touching provider mode, credent
   if(name==='./secrets')return {secretForEndpoint:()=> 'fixture-id'};
   if(name==='../settingsWebview')return {getSettingsHtml:()=>''};
   if(name==='./diagnostics')return {};
+  if(name==='./usage'||name==='./translationLimiter')return {};
   throw Error(name);
  };
  const mod={exports:{}};vm.runInNewContext(js,{module:mod,exports:mod.exports,require:mockRequire,URL,AbortController,Date});

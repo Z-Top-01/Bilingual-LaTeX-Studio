@@ -59,6 +59,6 @@ export async function activate(context:vscode.ExtensionContext){
   );
   try{legacy=require('../legacy/dist/extension.js');legacy.activate(context);}
   catch(e){console.warn('Legacy PaperMirror reference mode not available',e instanceof Error?e.name:'unknown');}
-  return testing?{controller:c}:Object.freeze({version:'0.1.14'});
+  return testing?{controller:c}:Object.freeze({version:'0.2.0'});
 }
 export function deactivate(){settingsPanel?.dispose();settingsPanel=undefined;controller?.dispose();controller=undefined;testing=false;try{legacy?.deactivate?.();}catch{}}

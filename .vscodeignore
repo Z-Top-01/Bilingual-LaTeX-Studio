@@ -38,3 +38,6 @@ scratch/**
 **/translation-memory-v2/**
 **/workspaceStorage/**
 **/globalStorage/**
+
+**/translation-usage-v1/**
+**/translation-memory-backup*.json

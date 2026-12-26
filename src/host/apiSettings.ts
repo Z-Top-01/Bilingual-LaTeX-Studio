@@ -3,6 +3,8 @@ import { createProvider, ProviderConfig, ProviderError } from '../core/provider'
 import { secretForEndpoint } from './secrets';
 import { getSettingsHtml } from '../settingsWebview';
 import { Diagnostics } from './diagnostics';
+import { UsageStore } from './usage';
+import { GlobalTranslationLimiter } from './translationLimiter';
 
 type SettingsInput={mode:'mock'|'openai';baseUrl:string;model:string;apiKey:string;timeoutMs:number;translationConcurrency:number;consent:boolean};
 type Operation='save'|'test';
@@ -20,7 +22,8 @@ export class ApiSettingsPanel implements vscode.Disposable {
   private panel?:vscode.WebviewPanel;
   private busy=false;
   private testing?:AbortController;
-  constructor(private readonly context:vscode.ExtensionContext,private readonly diagnostics?:Diagnostics){}
+  private readonly offlineWatcher:vscode.Disposable;
+  constructor(private readonly context:vscode.ExtensionContext,private readonly diagnostics?:Diagnostics){this.offlineWatcher=vscode.workspace.onDidChangeConfiguration(e=>{if(e.affectsConfiguration(SECTION+'.offlineMode')&&vscode.workspace.getConfiguration(SECTION).get<boolean>('offlineMode',false))this.testing?.abort();});}
   open(){
     if(this.panel){this.panel.reveal(undefined,false);return;}
     const panel=vscode.window.createWebviewPanel('bilingualStudio.apiSettings','双语 LaTeX Studio · API 设置',vscode.ViewColumn.Active,{
@@ -138,11 +141,16 @@ export class ApiSettingsPanel implements vscode.Disposable {
           snapshot:await this.snapshot()});
       }else{
         if(input.mode==='mock'){this.diagnostics?.record(phase,Date.now()-started);await panel.webview.postMessage({type:'settingsResult',operation:'test',ok:true,message:'Mock 本地模拟无需联网；请选择实际模型接口测试真实 API。'});return;}
+        if(vscode.workspace.getConfiguration(SECTION).get<boolean>('offlineMode',false))throw new SettingsInputError('离线模式已启用。请先切换在线再测试实际接口。');
         const request=new AbortController();this.testing=request;
         try{
           // The user explicitly clicked Test. Only this nonsensitive synthetic sentence is sent.
-          const p=createProvider({...cfg,glossary:{},styleRules:[]});
-          await p.translate({text:'This is a test.',blockId:'api-settings-connection-test'},request.signal);
+          const usage=new UsageStore(this.context.globalStorageUri.fsPath);const p=createProvider({...cfg,glossary:{},styleRules:[]},fetch,e=>usage.record(e));
+          const limit=configuredConcurrency(vscode.workspace.getConfiguration(SECTION)),limiter=new GlobalTranslationLimiter(this.context.globalStorageUri.fsPath);
+          const permit=await limiter.acquire(limit,request.signal);
+          try{if(request.signal.aborted||vscode.workspace.getConfiguration(SECTION).get<boolean>('offlineMode',false))throw new SettingsInputError('测试已取消，未发起请求。');await p.translate({text:'This is a test.',blockId:'api-settings-connection-test'},request.signal);try{await limiter.reportSuccess(limit);}catch{}}
+          catch(e){if(e instanceof ProviderError&&!request.signal.aborted&&(e.status===429||['NETWORK','TIMEOUT'].includes(e.code)||e.code==='HTTP'&&(e.status??0)>=500))await limiter.backoff(limit,e.retryAfterMs,e.status===429?'rate':'network');throw e;}
+          finally{let released=false;for(let i=0;i<3&&!released;i++)try{await permit.release();released=true;}catch{}if(!released)throw new SettingsInputError('并发许可释放失败，请重新加载 VS Code。');}
           if(request.signal.aborted)this.diagnostics?.cancel(phase,Date.now()-started);else this.diagnostics?.record(phase,Date.now()-started);
           if(!request.signal.aborted&&this.panel===panel)await panel.webview.postMessage({type:'settingsResult',operation:'test',ok:true,message:'API 连接成功，模型返回了合法翻译。测试仅发送固定示例句，未保存配置或发送论文。'});
         }finally{if(this.testing===request)this.testing=undefined;}
@@ -155,5 +163,5 @@ export class ApiSettingsPanel implements vscode.Disposable {
       if(this.panel===panel)await panel.webview.postMessage({type:'settingsResult',operation:op,ok:false,message:redacted});
     }finally{this.busy=false;}
   }
-  dispose(){this.testing?.abort();this.panel?.dispose();}
+  dispose(){this.offlineWatcher.dispose();this.testing?.abort();this.panel?.dispose();}
 }

@@ -47,6 +47,8 @@ const journalOnly=process.env.BLS_JOURNAL_ONLY==='1';
 const concurrencyOnly=process.env.BLS_CONCURRENCY_ONLY==='1';
 const r22Only=process.env.BLS_R22_ONLY==='1';
 const mixedOnly=process.env.BLS_MIXED_ONLY==='1';
+const researchOnly=process.env.BLS_RESEARCH_ONLY==='1';
+if(researchOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for research workflow test');
 if(mixedOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for mixed edit test');
 if(settingsOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for settings integration test');
 if(toolbarOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for toolbar integration test');
@@ -85,10 +87,10 @@ const args = [
   '--skip-release-notes', '--disable-workspace-trust',
   '--user-data-dir=' + ud, '--extensions-dir=' + ed,
   '--extensionDevelopmentPath=' + developmentPath,
-  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':'run.cjs')
+  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':researchOnly?'research.cjs':'run.cjs')
 ];
 let cdpPort;
-if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly){
+if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly){
   const p=spawnSync(process.execPath,['-e',"const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"],{encoding:'utf8',windowsHide:true,timeout:5000});
   cdpPort=Number(String(p.stdout).trim());
   if(!Number.isInteger(cdpPort)||cdpPort<1024)throw Error('Failed to obtain isolated DevTools test port');
@@ -98,7 +100,7 @@ console.log('Isolated VS Code test root: ' + dir);
 const logStream = fs.createWriteStream(log);
 const childEnvironment={...process.env,BLS_TEST_WORKSPACE:workspace,BLS_TEST_REPORT:report,
   BLS_TEST_PROJECT:project,BLS_TEST_INSTALLED:vsix?'1':'0',BLS_TEST_FLOATING:process.env.BLS_TEST_FLOATING||'0'};
-if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly)childEnvironment.BLS_TEST_CDP_PORT=String(cdpPort);
+if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly)childEnvironment.BLS_TEST_CDP_PORT=String(cdpPort);
 if(securityOnly){
   for(const name of Object.keys(childEnvironment))if(name.startsWith('BLS_TEST_'))delete childEnvironment[name];
   childEnvironment.BLS_SECURITY_REPORT=report;
@@ -115,7 +117,7 @@ const timer = setTimeout(()=>{
   // Kill only the launched isolated VS Code process, never unrelated editors.
   child.kill();
   process.exitCode=1;
-},r22Only?300000:150000);
+},r22Only||researchOnly?300000:150000);
 child.on('error', err=>{clearTimeout(timer);console.error(err);process.exitCode=1});
 child.on('exit', (code, signal)=>{
   clearTimeout(timer);
