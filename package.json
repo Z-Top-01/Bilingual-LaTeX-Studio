@@ -2,7 +2,7 @@
   "name": "bilingual-latex-studio",
   "displayName": "Bilingual LaTeX Studio 双语科研写作",
   "description": "Editable bilingual LaTeX. Mock offline. With endpoint consent, opening/saving or manual actions send needed prose/context, glossary/style and auth key to your chosen model; prose is not anonymized. Recipient, location, retention and fees depend on provider; no publisher collection/telemetry. Local memory retained indefinitely (manual removal). Optional PDF uses local Poppler/browser. See README/Privacy.",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "publisher": "Z-Top-01",
   "icon": "public-assets/logo.png",
   "license": "MIT",

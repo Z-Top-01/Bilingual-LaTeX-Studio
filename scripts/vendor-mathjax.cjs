@@ -9,11 +9,12 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cryp
 const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..','media','vendor');
 const packages=[
- {url:'https://registry.npmjs.org/mathjax/-/mathjax-4.1.2.tgz',integrity:'sha512-EQDS8xBpVg179BXoLeZ9JlwUFftOC5qylw20UlAMDhrTuooENigOocY79aNkkFSyvj/AST/89ZAo12+r5bPI4w==',folder:'mathjax',files:['LICENSE','package.json','tex-svg-nofont.js','input/tex/extensions/color.js']},
+ {url:'https://registry.npmjs.org/mathjax/-/mathjax-4.1.2.tgz',integrity:'sha512-EQDS8xBpVg179BXoLeZ9JlwUFftOC5qylw20UlAMDhrTuooENigOocY79aNkkFSyvj/AST/89ZAo12+r5bPI4w==',folder:'mathjax',files:['LICENSE','package.json','tex-svg-nofont.js','input/tex/extensions/color.js','input/tex/extensions/boldsymbol.js']},
  {url:'https://registry.npmjs.org/@mathjax/mathjax-tex-font/-/mathjax-tex-font-4.1.2.tgz',integrity:'sha512-rcwIGf9OEJoC1E3SAATvcWAhYadDqsdqpTYjeTA8zfFWHsue386qgV4o7WAM9ZVOgGBrNC2Wy+tCr/Yw1Nz3jw==',folder:'mathjax-tex-font',files:['package.json','svg.js']}
 ];
 const expected={
  'mathjax/input/tex/extensions/color.js':'f8ec10312d3509186a5ca4bce2d82b8cc6bcf571ff858d5a6088ccb5d8bbb43e',
+ 'mathjax/input/tex/extensions/boldsymbol.js':'c479234609b299d8c901be4a269e30f58537d259a519577326df607e7db58084',
  'mathjax/LICENSE':'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
  'mathjax/package.json':'eb8f026ba12819e44e392b6b5b4e96c1d2ab6e8bfbe257e30576f318fc3f744f',
  'mathjax/tex-svg-nofont.js':'614dea85c160654fa5e9d66ab09e562c824444c364e52f526ee6eb552697b916',

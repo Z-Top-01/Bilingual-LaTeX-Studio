@@ -43,6 +43,33 @@ test("generic static literal aliases safe; unknown, argument, repeated, recursio
  assert.equal(projectDisplayMacros("\\foo",{foo:"\\input{bad}" as string}),"\\foo");
  assert.equal(projectDisplayMacros("\\\\foo",m),"\\\\foo");
 });
+test("static custom math aliases retain exact source; nested layout conditional does not suppress them",()=>{
+ const t=doc(String.raw`\def\layoutonly{\ifx\foo\bar A\else B\fi}
+\newcommand{\bVec}{x_i}
+\newcommand{\bGreek}{\Theta_j}
+\newcommand{\bAccent}{\tilde x_i}
+\newcommand{\bBold}{\mathbf{X}}
+\newcommand{\bBoldGreek}{\bm{\alpha}}
+\newcommand{\bAlias}{\bBold}
+\renewcommand{\bConstant}{2.5}
+\newcommand{\bMatrix}{\begin{bmatrix}1&0\\0&2\end{bmatrix}}`,String.raw`A synthetic expression $\bVec+\bGreek+\bAccent+\bBold+\bBoldGreek+\bConstant$.
+\[\bMatrix\]`);
+ const m=documentMacros(t);
+ assert.deepEqual(Object.keys(m),['bVec','bGreek','bAccent','bBold','bBoldGreek','bAlias','bConstant','bMatrix']);
+ assert.equal(projectDisplayMacros(String.raw`\bVec+\bGreek+\bAccent+\bBold+\bBoldGreek+\bConstant`,m,true),String.raw`{x_{i}}+{\Theta_{j}}+{\tilde{x}_{i}}+{\mathbf{X}}+{\boldsymbol{\alpha}}+{2.5}`);
+ assert.equal(projectDisplayMacros(String.raw`\bMatrix`,m,true),String.raw`{\begin{bmatrix}1&0\\0&2\end{bmatrix}}`);
+ assert.equal(projectDisplayMacros(String.raw`\bAlias`,m,true),String.raw`{{\mathbf{X}}}`);
+ const {formulaTargets}=require('../src/core/formula') as typeof import('../src/core/formula');
+ const b=parse(t).find(b=>b.editable&&b.atoms.some(a=>a.kind==='math'))!;
+ assert.ok(b);assert.equal(t.slice(b.start,b.end),b.source);
+ assert.equal(formulaTargets(b)[0]?.tex,String.raw`\bVec+\bGreek+\bAccent+\bBold+\bBoldGreek+\bConstant`);
+ for(const bad of [String.raw`\newcommand{\bad}{\input{hidden}}`,String.raw`\newcommand{\bad}{\mathbf{\href{x}{y}}}`,String.raw`\newcommand{\bad}{\bad}`,String.raw`\newcommand{\bad}[1]{\mathbf{#1}}`,String.raw`\newcommand{\bad}{\begin{array}1&2\end{array}}`,String.raw`\newcommand{\bad}{\begin{bmatrix}1&2\\3\end{bmatrix}}`,String.raw`\iftrue\newcommand{\bad}{x_i}\fi`,String.raw`\newcommand{\bad}{https://example.invalid}`]){
+  assert.ok(!Object.hasOwn(documentMacros(doc(bad,'Neutral text.')),'bad'),bad);
+ }
+ assert.equal(projectDisplayMacros(String.raw`\bad`,{bad:String.raw`{\input{hidden}}`},true),String.raw`\bad`);
+ const cycle=doc(String.raw`\newcommand{\cycleA}{\cycleB}
+\newcommand{\cycleB}{\cycleA}`,'Neutral text.');assert.equal(Object.keys(documentMacros(cycle)).length,0);
+});
 test("layout macros isolated, textup remains editable, same-line next prose not poisoned",()=>{
  const t=doc("\\newcommand{\\policy}{\\textup{Baseline}}","\\hypersetup{pdftitle={Example}}\r\n\\section{A \\textup{method}}\r\n\\begingroup\\captionsetup{hypcap=false}\r\n\\setlength{\\itemsep}{2pt}\\small\r\nThe \\policy{} works.\r\n\\endgroup\r\n\\footnotesize\\bibliographystyle{plain}");
  const blocks=parse(t);

@@ -52,6 +52,10 @@ const mixedOnly=process.env.BLS_MIXED_ONLY==='1';
 const researchOnly=process.env.BLS_RESEARCH_ONLY==='1';
 const consentOnly=process.env.BLS_CONSENT_ONLY==='1';
 const segmentRecoveryOnly=process.env.BLS_SEGMENT_RECOVERY_ONLY==='1';
+const wileyOnly=process.env.BLS_WILEY_ONLY==='1';
+const regionsOnly=process.env.BLS_REGIONS_ONLY==='1';
+if(regionsOnly&&!testManifest)throw Error('Use isolated TEST-ONLY VSIX for typed-region regression');
+if(wileyOnly&&!testManifest)throw Error('Use the isolated TEST-ONLY VSIX for Wiley-like synthetic regression');
 if(segmentRecoveryOnly&&!testManifest)throw Error('Use the isolated TEST-ONLY VSIX for segment recovery regression');
 if(consentOnly&&!testManifest)throw Error('Use the isolated TEST-ONLY VSIX for consent regression');
 if(researchOnly&&!vsix)throw Error('Set BLS_TEST_VSIX for research workflow test');
@@ -93,10 +97,10 @@ const args = [
   '--skip-release-notes', '--disable-workspace-trust',
   '--user-data-dir=' + ud, '--extensions-dir=' + ed,
   '--extensionDevelopmentPath=' + developmentPath,
-  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':researchOnly?'research.cjs':consentOnly?'consent.cjs':segmentRecoveryOnly?'segment-recovery.cjs':'run.cjs')
+  '--extensionTestsPath=' + path.join(project,'tests','integration',securityOnly?'security.cjs':toolbarOnly?'toolbar.cjs':settingsOnly?'settings.cjs':formulaOnly?'formula.cjs':readingOnly?'reading.cjs':memoryOnly?'memory.cjs':tableOnly?'table.cjs':visualOnly?'visual.cjs':commentsOnly?'comments.cjs':journalOnly?'journal.cjs':concurrencyOnly?'concurrency.cjs':r22Only?'r22.cjs':mixedOnly?'mixed.cjs':researchOnly?'research.cjs':consentOnly?'consent.cjs':segmentRecoveryOnly?'segment-recovery.cjs':wileyOnly?'wiley.cjs':regionsOnly?'regions.cjs':'run.cjs')
 ];
 let cdpPort;
-if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly){
+if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly||wileyOnly){
   const p=spawnSync(process.execPath,['-e',"const s=require('node:net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})"],{encoding:'utf8',windowsHide:true,timeout:5000});
   cdpPort=Number(String(p.stdout).trim());
   if(!Number.isInteger(cdpPort)||cdpPort<1024)throw Error('Failed to obtain isolated DevTools test port');
@@ -106,7 +110,7 @@ console.log('Isolated VS Code test root: ' + dir);
 const logStream = fs.createWriteStream(log);
 const childEnvironment={...process.env,BLS_TEST_WORKSPACE:workspace,BLS_TEST_REPORT:report,
   BLS_TEST_PROJECT:project,BLS_TEST_INSTALLED:vsix?'1':'0',BLS_TEST_FLOATING:process.env.BLS_TEST_FLOATING||'0'};
-if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly)childEnvironment.BLS_TEST_CDP_PORT=String(cdpPort);
+if(toolbarOnly||settingsOnly||readingOnly||visualOnly||commentsOnly||journalOnly||r22Only||mixedOnly||researchOnly||wileyOnly)childEnvironment.BLS_TEST_CDP_PORT=String(cdpPort);
 if(testManifest)childEnvironment.BLS_TEST_MANIFEST=testManifest;
 if(securityOnly){
   if(testManifest)throw Error('Security smoke must use production VSIX, not test-only artifact');

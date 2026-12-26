@@ -988,3 +988,87 @@ test("average local tail is exact, not generic short text; valid sparse recovery
     await next.translate({text:other,blockId:"synthetic-other-tail"},signal(),{protocol:"compact"});
   }
 });
+
+function typedRegionFixture(){
+  const source="A synthetic evaluation reports 42 units and offers\n  an elementary description using $x+1$ and a stable baseline.";
+  const {parseSource,modelText}=require("../src/core/sourcemap");
+  const block=parseSource(source,"synthetic-typed-region.tex").find((b:{editable:boolean})=>b.editable);
+  assert.ok(block);
+  return {source,block,text:modelText(block) as string,lockKinds:block.atoms.map((a:{kind:string})=>a.kind) as string[]};
+}
+test("typed anchor regions join only genuine whitespace-separated prose, preserve all hard quantities/formulas, and use one HTTP",async()=>{
+  const f=typedRegionFixture(),input={text:f.text,blockId:"synthetic-typed",lockKinds:f.lockKinds};let calls=0;
+  const p=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init);
+    assert.deepEqual(d.lockKinds,f.lockKinds);assert.ok(Array.isArray(d.regions));assert.equal(d.gaps,undefined);
+    assert.doesNotMatch(JSON.stringify(d),/42 units|\$x\+1\$/);
+    const fullLocks=f.text.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g)!;
+    const ws=new Set(fullLocks.filter((_,i)=>f.lockKinds[i]==="whitespace"));
+    assert.ok(d.regions.some((r:{id:string;text:string})=>r.text.split(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g).filter(x=>/[a-z]/i.test(x)).length>=2));
+    const parts=d.regions.map((r:{id:string;text:string})=>{
+      const locks=r.text.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g)??[];
+      assert.ok(locks.every(x=>ws.has(x)),"hard anchor never occurs in region wire");
+      // Deliberately move layout whitespace relative to prose, while preserving
+      // its local order; hard anchors are never produced by the model.
+      return [r.id,"\u81ea\u7136\u4e2d\u6587"+locks.join("")];
+    });
+    return envelope({regions:parts.reverse()});
+  });
+  const out=await p.translate(input,signal(),{protocol:"single"});
+  assert.equal(calls,1);
+  assert.deepEqual(out.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g),f.text.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g));
+  assert.match(out,/\u81ea\u7136\u4e2d\u6587/);
+  assert.equal(f.source,"A synthetic evaluation reports 42 units and offers\n  an elementary description using $x+1$ and a stable baseline.");
+});
+test("typed anchor invalid/missing/duplicate/extra IDs, hard lock injection, raw new number, and layout marker loss fail closed",async()=>{
+  const f=typedRegionFixture(),input={text:f.text,blockId:"synthetic-typed-bad",lockKinds:f.lockKinds};
+  const hard=(f.text.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g)??[]).find((_,i)=>f.lockKinds[i]==="math")!;
+  for(const defect of ["missing","duplicate","unknown","hard-lock","layout-loss","raw-digit","echo"] as const){
+    let calls=0;
+    const p=createProvider(realConfig,async(_url,init)=>{
+      calls++;const d=providerPayload(init);
+      const regions=d.regions as Array<{id:string;text:string}>;
+      assert.ok(regions.length>1);
+      const pairs=regions.map(r=>[r.id,"\u8bd1"+(r.text.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g)??[]).join("")]);
+      if(defect==="missing")pairs.pop();
+      if(defect==="duplicate")pairs[1][0]=pairs[0][0];
+      if(defect==="unknown")pairs[0][0]="r999";
+      if(defect==="hard-lock")pairs[0][1]+=hard;
+      if(defect==="layout-loss"){const k=regions.findIndex(r=>r.text.includes("[[LOCK_"));pairs[k][1]="\u8bd1";}
+      if(defect==="raw-digit")pairs[0][1]+="999";
+      if(defect==="echo")for(let i=0;i<pairs.length;i++)pairs[i][1]=regions[i].text;
+      return envelope({regions:pairs});
+    });
+    await assert.rejects(p.translate(input,signal(),{protocol:"single"}),e=>e instanceof ProviderError&&e.code==="SCHEMA"&&e.translationFallback==="segments");
+    assert.equal(calls,1);
+  }
+});
+test("typed region fallback is one bounded request; unknown kinds and wrong shape never loosen hard anchors",async()=>{
+  const f=typedRegionFixture(),input={text:f.text,blockId:"synthetic-typed-retry",lockKinds:f.lockKinds};let calls=0;
+  const p=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init);
+    if(calls===1){assert.ok(d.regions);return envelope({regions:[]});}
+    assert.ok(d.gaps);assert.equal(d.regions,undefined);return envelope({segments:d.gaps.map((g:{id:string;text:string})=>({id:g.id,translation:"\u8bd1"+g.text}))});
+  });
+  const out=await p.translate(input,signal());assert.equal(calls,2);
+  assert.deepEqual(out.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g),f.text.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g));
+  for(const kinds of [f.lockKinds.map(k=>k==="whitespace"?"PRIVATE_UNKNOWN_KIND":k),["whitespace"]]){
+    const q=createProvider(realConfig,async(_url,init)=>{
+      const d=providerPayload(init);assert.equal(d.regions,undefined);
+      assert.doesNotMatch(JSON.stringify(d),/PRIVATE_UNKNOWN_KIND/);
+      if(kinds.length===1)assert.equal(d.lockKinds,undefined);else assert.ok(d.lockKinds.includes("opaque"));
+      if(d.gaps)return envelope({segments:d.gaps.map((g:{id:string;text:string})=>[g.id,"\u8bd1"+g.text])});
+      return envelope({translation:"\u8bd1"+d.text});
+    });
+    await q.translate({...input,lockKinds:kinds},signal());
+  }
+});
+test("typed sentence batch keeps old gaps protocol with sanitized kinds; long untouched natural prose is not cached as success",async()=>{
+  const text="This report describes a synthetic example and explains how the procedure works. [[LOCK_s1]] The stable result remains consistent.";
+  const p=createProvider(realConfig,async(_url,init)=>{
+    const d=providerPayload(init),s=d.sentences[0];
+    assert.deepEqual(s.lockKinds,["math"]);assert.equal(s.regions,undefined);
+    return envelope({sentences:[{id:s.id,segments:s.gaps.map((g:{id:string;text:string},i:number)=>[g.id,i===0?g.text:"\u7ed3\u679c\u4fdd\u6301\u4e00\u81f4"])}]});
+  });
+  await assert.rejects(p.translateSentences!([{id:"s0",input:{text,blockId:"synthetic",lockKinds:["math"]}}],signal()),e=>e instanceof ProviderError&&e.code==="SCHEMA"&&e.segmentDiagnostic?.resultEcho===1);
+});

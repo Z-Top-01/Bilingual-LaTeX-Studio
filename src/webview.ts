@@ -24,8 +24,8 @@ export function getStudioHtml(webview: vscode.Webview, extensionUri: vscode.Uri)
     `worker-src ${webview.cspSource} blob:`
   ].join('; '));
   const mathConfig = JSON.stringify({
-    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], processEscapes: true, processEnvironments: false, packages: ['base', 'ams','color']},
-    loader: {load:['[tex]/color'],paths: {fonts: vendorUri}},
+    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], processEscapes: true, processEnvironments: false, packages: ['base', 'ams','color','boldsymbol']},
+    loader: {load:['[tex]/color','[tex]/boldsymbol'],paths: {fonts: vendorUri}},
     output: {font:'mathjax-tex'},
     options: {enableMenu: false, enableSpeech: false, enableBraille: false, skipHtmlTags:['script','noscript','style','textarea','pre','code']},
     startup: {typeset:false},

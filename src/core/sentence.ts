@@ -31,7 +31,7 @@ export function planSentences(input:TranslationInput,lockKinds:readonly string[]
     const originalLocks=source.match(LOCK)??[];
     const kinds=lockKinds.slice(lockOffset,lockOffset+originalLocks.length);lockOffset+=originalLocks.length;
     let n=0;const local=source.replace(LOCK,()=> '[[LOCK_s'+(++n)+']]');
-    parts.push({id:'s'+parts.length,input:{text:local,blockId:input.blockId},lockKinds:[...kinds],originalLocks,separator});
+    parts.push({id:'s'+parts.length,input:{text:local,blockId:input.blockId,lockKinds:[...kinds]},lockKinds:[...kinds],originalLocks,separator});
     return true;
   }
 }

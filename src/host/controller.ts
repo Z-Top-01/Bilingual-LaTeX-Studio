@@ -536,7 +536,7 @@ export class StudioController implements vscode.Disposable {
     }
     void this.drain();
   }
-  private translationInput(b:Mirror){return {text:modelText(b.source),blockId:b.id};}
+  private translationInput(b:Mirror){return {text:modelText(b.source),blockId:b.id,lockKinds:[...b.source.atoms].sort((a,b)=>a.start-b.start).map(a=>a.kind)};}
   private translationKey(cfg:ProviderConfig,b:Mirror){return cacheKey(cfg,this.translationInput(b),b.source.atoms.map(a=>a.kind));}
   private async rememberAuthorTranslation(s:State,b:Mirror,operationId?:string){
     if(!b.source.editable||b.orphan||b.draft||!b.chinese.trim())return;

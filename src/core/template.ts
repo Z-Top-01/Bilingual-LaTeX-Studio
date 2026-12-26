@@ -11,7 +11,7 @@ export const METADATA_COMMANDS:Record<string,{role:PresentationRole;args:number;
  author:{role:"author",args:1},authorname:{role:"author",args:1},IEEEauthorblockN:{role:"author",args:1},IEEEauthorblockA:{role:"affiliation",args:1},institute:{role:"affiliation",args:1},
  affiliation:{role:"affiliation",args:1},affil:{role:"affiliation",args:1},address:{role:"affiliation",args:1},
  email:{role:"author",args:1,hidden:true},ead:{role:"author",args:1,hidden:true},
- authorrunning:{role:"structure",args:1,hidden:true},titlerunning:{role:"structure",args:1,hidden:true},
+ authormark:{role:"structure",args:1,hidden:true},titlemark:{role:"structure",args:1,hidden:true},corres:{role:"affiliation",args:1},authorrunning:{role:"structure",args:1,hidden:true},titlerunning:{role:"structure",args:1,hidden:true},
  runningtitle:{role:"structure",args:1,hidden:true},runningauthor:{role:"structure",args:1,hidden:true},
  shortauthors:{role:"structure",args:1,hidden:true},orcid:{role:"author",args:1,hidden:true},
  orcidID:{role:"author",args:1,hidden:true},thanks:{role:"structure",args:1,hidden:true},

@@ -1,0 +1,69 @@
+% Synthetic structure only: no third-party journal content or personal details.
+\documentclass[twocolumn]{article}
+\usepackage{amsmath,amssymb,amsthm,graphicx,booktabs}
+\newcommand{\samplevec}{\mathbf{x}}
+\newcommand{\samplealias}{\samplevec}
+\newcommand{\samplefield}{\mathbb{N}}
+\providecommand{\authormark}[1]{}
+\providecommand{\titlemark}[1]{}
+\providecommand{\corres}[1]{}
+\newenvironment{frontmatter}{}{}
+\title{Synthetic Wiley-like Template Fixture}
+\author{Fixture Author}
+\begin{document}
+\begin{frontmatter}
+\authormark{SYNTHETIC RUNNING AUTHOR}
+\titlemark{SYNTHETIC RUNNING TITLE}
+\corres{SYNTHETIC CONTACT MARKER}
+\maketitle
+\begin{abstract}
+A synthetic abstract describes the template presentation.
+\end{abstract}
+\end{frontmatter}
+\section{Synthetic structure}\label{sec:fixture}
+\indent A synthetic indent paragraph significantly records an example in $\samplealias$ and $\samplefield$.
+
+{\setlength{\parindent}{0pt}
+\par\hangindent=1.5em\hangafter=1
+\noindent First grouped contribution describes a simple synthetic baseline.
+\par\hangindent=1.5em\hangafter=1
+\noindent Second grouped contribution explains an independent synthetic example.
+\par}
+
+\begin{equation}\label{eq:fixture}
+\samplealias+\samplevec=2\samplevec
+\end{equation}
+
+\[z=1\]
+
+{\begin{figure}[t]
+\centering
+\includegraphics[width=.65\linewidth]{demo-plot.png}
+\caption{SYNTHETIC GROUPED FIGURE CAPTION.}\label{fig:fixture}
+\end{figure}}
+
+{\begin{figure*}[t]
+\centering
+\includegraphics[width=.32\linewidth]{demo-plot.png}
+\caption{SYNTHETIC GROUPED WIDE FIGURE CAPTION.}\label{fig:wide}
+\end{figure*}}
+
+\begin{proof}
+\renewcommand{\qedsymbol}{$\square$}
+A synthetic proof paragraph presents an elementary equality.
+\end{proof}
+
+The fixture cites Section~\ref{sec:fixture}, Equation~\eqref{eq:fixture}, and Figure~\ref{fig:fixture}.
+
+\begin{table}[t]
+\centering
+\caption{SYNTHETIC TABLE CAPTION.}\label{tab:fixture}
+\begin{tabular}{lc}
+\toprule
+Synthetic item & Value \\
+\midrule
+Fixture row & 42 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\end{document}

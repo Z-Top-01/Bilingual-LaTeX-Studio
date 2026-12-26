@@ -49,6 +49,10 @@ The complete synthetic research-workspace integration suite (v0.2.0) can be sele
 
 To include the opt-in installed-browser PDF smoke test in the core suite, set STUDIO_PDF_SMOKE=1 before running npm test. The test requires a supported local browser and produces only synthetic documents.
 
+## Template and translation protocol compatibility regression
+
+The synthetic Wiley-like fixture covers locally grouped layout declarations, indentation, grouped figures and proofs, theorem-like content, and static math aliases without requiring a publisher class file or any private manuscript. Use BLS_WILEY_ONLY=1 with the isolated TEST-ONLY VSIX to run these end-to-end rendering and edit checks. Use BLS_REGIONS_ONLY=1 for the bounded typed-anchor region protocol tests against a loopback mock HTTP service. Use BLS_SEGMENT_RECOVERY_ONLY=1 for the previous segmented-response validation regressions. Run these suites before releasing parser, formula-rendering or protocol changes. They do not contact a real translation provider.
+
 ## Public documentation screenshots
 
 After installing dependencies and Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures (editor, visuals, API settings, side-by-side research workspace and stacked research tools). The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.

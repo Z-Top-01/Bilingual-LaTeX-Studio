@@ -779,11 +779,40 @@
     return {tex:inner,display,invalidMetadata:!projectedInner.valid};
   }
 
+  // Display-only static math alias validation. Never recursively evaluate aliases.
+  const fixedDisplayAliases=Object.freeze({soft:'Soft',edf:'EDF',fixed:'Fixed',zero:'Zero',debt:'Debt',guard:'Guard',ms:'\\,\\mathrm{ms}',ind:'\\mathbf{1}',PredP:'\\widehat{P}',PredD:'\\widehat{D}',NotEqual:'\\ne',QueueGrowth:'\\Delta Q',BestPlan:'\\pi^\\star'});
+  const staticMathCommands=new Set('alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa varkappa lambda mu nu xi omicron pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega infty partial nabla ell hbar imath jmath aleph cdot times pm mp ast star circ bullet otimes oplus le leq ge geq ne neq equiv approx sim in notin subset subseteq superset supseteq forall exists emptyset varnothing leftarrow rightarrow to gets top bot perp ldots cdots dots prime mathbf mathbb mathcal mathrm mathit mathsf mathtt mathfrak mathnormal boldsymbol hat widehat bar overline underline tilde widetilde vec dot ddot check breve acute grave mathring mathord mathrel mathbin'.split(' '));
+  function staticDisplayReplacement(name,replacement,mathMode){
+    if(typeof replacement!=='string'||!replacement||replacement.length>260)return undefined;
+    if(Object.hasOwn(fixedDisplayAliases,name)){
+      if(replacement!==fixedDisplayAliases[name])return undefined;
+      return mathMode&&/^[A-Za-z]+$/.test(replacement)?'\\mathrm{'+replacement+'}':replacement;
+    }
+    if(/^[A-Za-z0-9][A-Za-z0-9 .,:;()\/+\-]{0,79}$/.test(replacement)&&!/:\/\/|\bwww\./i.test(replacement))return mathMode?'\\mathrm{'+replacement+'}':replacement;
+    if(!replacement.startsWith('{')||!replacement.endsWith('}')||/[\r\n%#$]/.test(replacement)||/:\/\/|\bwww\./i.test(replacement))return undefined;
+    let depth=0,i=0,env;
+    while(i<replacement.length){
+      const c=replacement[i++];
+      if(c==='{'){if(++depth>8)return undefined;continue;}if(c==='}'){if(--depth<0)return undefined;continue;}
+      if(c==='\\'){
+        if(replacement[i]==='\\'){if(!env)return undefined;i++;continue;}
+        const m=replacement.slice(i).match(/^[A-Za-z]+/);if(!m)return undefined;i+=m[0].length;
+        const name=m[0];
+        if(name==='begin'||name==='end'){
+          const t=replacement.slice(i).match(/^\{(matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix)\}/);if(!t)return undefined;i+=t[0].length;
+          if(name==='begin'){if(env)return undefined;env=t[1];}else{if(env!==t[1])return undefined;env=undefined;}continue;
+        }
+        if(!staticMathCommands.has(name))return undefined;continue;
+      }
+      if(c==='&'){if(!env)return undefined;continue;}
+      if(!/[A-Za-z0-9\s+\-=().,/:;|!?*\[\]_^]/.test(c))return undefined;
+    }
+    return depth===0&&!env?replacement:undefined;
+  }
   function projectDisplayTex(value,macros,mathMode=false){
-    let text=stripTexComments(value);
+    const text=stripTexComments(value);
     if(!macros||typeof macros!=='object'||Array.isArray(macros)||text.length>50000)return text;
-    for(let pass=0;pass<4;pass++){
-      let out='',changed=false,i=0;
+      let out='',i=0;
       while(i<text.length){
         if(text[i]!=='\\'){out+=text[i++];continue;}
         const m=text.slice(i).match(/^\\[A-Za-z@]+/);
@@ -793,18 +822,14 @@
           if(text[i]==='*')i++;const delimiter=text[i];
           if(delimiter&&!/\s/.test(delimiter)){const end=text.indexOf(delimiter,i+1);i=end>=0?end+1:text.length;out+=text.slice(start,i);continue;}
         }
-        const replacement=Object.hasOwn(macros,command)?macros[command]:Object.hasOwn(macros,command.slice(1))?macros[command.slice(1)]:undefined;
-        if(typeof replacement==='string'&&replacement.length<=2000&&replacement!==command){
+        const name=command.slice(1),replacement=Object.hasOwn(macros,name)?staticDisplayReplacement(name,macros[name],mathMode):undefined;
+        if(replacement!==undefined){
           if(text.slice(i,i+2)==='{}')i+=2;
-          const value=mathMode&&/^[A-Za-z]+$/.test(replacement)?'\\mathrm{'+replacement+'}':replacement;
-          out+=value;if(/\\[A-Za-z@]+$/.test(value)&&/[A-Za-z@]/.test(text[i]||''))out+=' ';changed=true;
+          out+=replacement;if(/\\[A-Za-z@]+$/.test(replacement)&&/[A-Za-z@]/.test(text[i]||''))out+=' ';
         }else out+=command;
         if(out.length>50000)return text;
       }
-      if(!changed||out===text)return out;
-      text=out;
-    }
-    return text;
+      return out;
   }
   function displayed(value,original,macros,mathMode=false){return typeof value==='string'?stripTexComments(value):projectDisplayTex(original,macros,mathMode);}
   function referenceText(raw,labels){

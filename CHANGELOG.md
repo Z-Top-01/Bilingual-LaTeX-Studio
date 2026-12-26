@@ -1,3 +1,11 @@
+# 0.2.4
+
+- 扩展期刊模板的结构解析：识别安全的排版分组、缩进、局部排版设置、贡献段落、证明环境和常见期刊元数据，恢复分组中的正文、插图和公式，原始 LaTeX 及编辑保护保持不变。
+- 扩展安全的静态数学宏显示投影：无需执行 TeX，不修改公式源码、缓存或锁定标记；不确定的宏保持安全降级。
+- 密集公式/数值/引用段落使用语义类型标记与空白区域翻译；继续严格校验保护标记、数值、原文范围，有限回退，历史有效译文不自动重译。
+- 新增独立的期刊模板与分段协议兼容回归样例，图表本体不调用翻译 API。
+- English: improve journal layout-group and literal math-alias compatibility, and use typed anchors with whitespace-only regrouping for newly translated prose; preserve source maps, locked values, bounded fallback, existing translations and drafts.
+
 # 0.2.3
 
 - 修复受保护数值后孤立的句尾 `on average.` 在分段翻译中可能被省略的问题：本地明确保留平均限定语义；其余实义片段仍严格验证，不允许缺失或纯标点替代。保留原始数值、公式、结构与历史译文。

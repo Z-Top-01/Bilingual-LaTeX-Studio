@@ -8,7 +8,7 @@ The following files are copied unchanged into `media/vendor/` from the official 
 
 | Upstream | Pinned version | Distributed files | License |
 | --- | --- | --- | --- |
-| [MathJax](https://www.npmjs.com/package/mathjax/v/4.1.2) | 4.1.2 | `tex-svg-nofont.js`, `input/tex/extensions/color.js`, original `package.json`, `LICENSE` | Apache License 2.0 |
+| [MathJax](https://www.npmjs.com/package/mathjax/v/4.1.2) | 4.1.2 | `tex-svg-nofont.js`, `input/tex/extensions/color.js`, `input/tex/extensions/boldsymbol.js`, original `package.json`, `LICENSE` | Apache License 2.0 |
 | [MathJax TeX font](https://www.npmjs.com/package/@mathjax/mathjax-tex-font/v/4.1.2) | 4.1.2 | `svg.js`, original `package.json`; additional OFL text and font notices | Apache License 2.0 for JS; SIL Open Font License 1.1 for the underlying TeX glyph shapes |
 
 Official distribution archives and SHA-512 integrities:

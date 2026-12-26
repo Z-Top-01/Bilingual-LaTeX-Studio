@@ -760,6 +760,37 @@ test('browser: projected manuscript aliases, nested algorithms, resolved referen
   assert.deepEqual(outside,[]);
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
+test('browser: static math aliases render bold Greek, matrix and raw macro editor without external requests',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:900,height:1000}});
+  await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});
+  await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const t=String.raw,macros={v:t`{x_{i}}`,boldv:t`{\boldsymbol{\alpha}}`,linked:t`{{\mathbf{X}}}`,mt:t`{\begin{bmatrix}1&0\\0&2\end{bmatrix}}`,bad:t`{\input{hidden}}`};
+  const tex=t`\v+\boldv+\linked`,displayTex=t`{x_{i}}+{\boldsymbol{\alpha}}+{{\mathbf{X}}}`;
+  const para=block({id:'alias-edit',source:'Example $'+tex+'$.',chinese:'Example [[LOCK_a1]].',displayMacros:macros,atoms:[{id:'a1',kind:'math',text:'$'+tex+'$',displayText:'$'+displayTex+'$'}],formulas:[{id:'a1',tex,displayTex,display:false,editable:true}]});
+  const matrix=block({id:'matrix-alias',kind:'math',source:t`\[\mt\]`,displayMacros:macros,chinese:'',atoms:[],editable:false,status:'readonly',formulas:[]});
+  const bad=block({id:'bad-alias',kind:'math',source:t`\[\bad\]`,displayMacros:macros,chinese:'',atoms:[],editable:false,status:'readonly',formulas:[]});
+  await send(page,snap(para,1,{blocks:[para,matrix,bad]}));
+  await page.waitForFunction(()=>document.querySelectorAll('#blocks .math[data-math-rendered]').length===3&&[...document.querySelectorAll('#blocks .math[data-math-rendered]')].every(e=>e.dataset.mathRendered!=='pending'));
+  for(const id of ['alias-edit','matrix-alias']){const el=page.locator('[data-block-id="'+id+'"] .math');assert.equal(await el.getAttribute('data-math-rendered'),'true',id);assert.ok(await el.locator('svg').count()>=1);assert.equal(await el.locator('[data-mml-node="merror"],[data-mjx-error]').count(),0);}
+  assert.equal(await page.locator('[data-block-id="bad-alias"] .math').getAttribute('data-math-rendered'),'fallback');
+  await page.locator('[data-block-id="alias-edit"] [data-formula-id="a1"]').dblclick();
+  const editor=page.locator('[data-block-id="alias-edit"] .formula-editor');assert.equal(await editor.inputValue(),tex);
+  await editor.fill(t`\v+\boldv+\linked+1`);
+  await page.waitForFunction(()=>document.querySelector('.formula-preview-node')?.dataset.mathRendered==='true'&&document.querySelector('.formula-preview-node svg'));
+  assert.equal(await editor.inputValue(),t`\v+\boldv+\linked+1`);
+  assert.equal((await messagesFor(page,'formulaEdit')).length,0);assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
 test('browser: accessibility-projected math avoids undefined red SVG and viewport overflow; malformed formulas retain clean fallback',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
  const http=require('node:http');let origin='';const outside=[];
  const server=http.createServer((req,res)=>{

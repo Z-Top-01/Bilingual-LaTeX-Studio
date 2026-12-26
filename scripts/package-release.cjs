@@ -15,11 +15,12 @@ const REQUIRED=[
   'extension/public-assets/editor-demo.png','extension/public-assets/visual-demo.png','extension/public-assets/api-settings.png',
   'extension/public-assets/research-demo.png','extension/public-assets/research-tools.png',
   'extension/media/vendor/mathjax/LICENSE','extension/media/vendor/mathjax/package.json',
-  'extension/media/vendor/mathjax/tex-svg-nofont.js','extension/media/vendor/mathjax/input/tex/extensions/color.js',
+  'extension/media/vendor/mathjax/tex-svg-nofont.js','extension/media/vendor/mathjax/input/tex/extensions/color.js','extension/media/vendor/mathjax/input/tex/extensions/boldsymbol.js',
   'extension/media/vendor/mathjax-tex-font/FONT-NOTICES.txt','extension/media/vendor/mathjax-tex-font/OFL-1.1.txt',
   'extension/media/vendor/mathjax-tex-font/package.json','extension/media/vendor/mathjax-tex-font/svg.js'
 ];
 const VENDOR_HASHES={
+ 'mathjax/input/tex/extensions/boldsymbol.js':'c479234609b299d8c901be4a269e30f58537d259a519577326df607e7db58084',
  'mathjax/input/tex/extensions/color.js':'f8ec10312d3509186a5ca4bce2d82b8cc6bcf571ff858d5a6088ccb5d8bbb43e',
  'mathjax/LICENSE':'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
  'mathjax/package.json':'eb8f026ba12819e44e392b6b5b4e96c1d2ab6e8bfbe257e30576f318fc3f744f',
