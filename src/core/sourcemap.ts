@@ -1,0 +1,438 @@
+import { createHash } from "node:crypto";
+import { stripLatexComments } from "./comment";
+import { documentMacros,type DisplayMacros } from "./macros";
+import { ENV_PRESENTATION,HIDDEN_ENVS,METADATA_COMMANDS,LAYOUT_COMMANDS,PROSE_METADATA_COMMANDS,metadataPresentation,type BlockPresentation,type PresentationRole } from "./template";
+
+export interface EditSlot { id: string; start: number; end: number; text: string; }
+export interface ProtectedAtom { id: string; start: number; end: number; text: string; kind: string; }
+export interface SourceBlock {
+  id: string; uri: string; kind: string; start: number; end: number; source: string;
+  rawHash: string; slots: EditSlot[]; atoms: ProtectedAtom[]; editable: boolean; reason?: string; presentation?:BlockPresentation; displayMacros?:DisplayMacros;
+}
+type Span = { start: number; end: number; kind: string; editable: boolean };
+type Command = { name: string; end: number };
+type Group = { start: number; end: number };
+type EnvMarker = { name: string; start: number; end: number; begin: boolean };
+
+export function hashText(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+const TEXT_WRAPPERS = new Set(["textbf","textit","emph","textnormal","textrm","textsf","textsl","textsc","textup","underline"]);
+const HEADING = new Set(["section","subsection","subsubsection","paragraph","subparagraph","chapter","part"]);
+const TEXT_ENVS = new Set(["document","abstract","keywords","keyword","IEEEkeywords","frontmatter","IEEEabstract","@twocolumnfalse","itemize","enumerate","description","highlights","theorem","lemma","corollary","proposition","definition","proof","remark","assumption","center","flushleft","flushright"]);
+const FIG_ENVS = new Set(["figure","figure*","teaserfigure","subfigure","subfigure*","wrapfigure","sidewaysfigure","tikzpicture","pgfpicture","picture","circuitikz","axis"]);
+const TABLE_ENVS = new Set(["table","table*","tabular","tabular*","tabularx","longtable","threeparttable","sidewaystable","wraptable","supertabular","xtabular","subtable","tblr","longtblr","xltabular","NiceTabular"]);
+const ALGORITHM_ENVS=new Set(["algorithm","algorithm*","algorithmic","algorithm2e"]);
+const MATH_ENVS = new Set(["equation","equation*","align","align*","gather","gather*","multline","multline*","flalign","flalign*","eqnarray","eqnarray*","displaymath","math","alignat","alignat*","aligned","alignedat","gathered","split"]);
+const VERBATIM_ENVS = new Set(["verbatim","verbatim*","Verbatim","lstlisting","minted","comment"]);
+const ONE_ARG = new Set(["tnoteref","fnref","corref","inst","IEEEauthorrefmark","cite","citep","citet","citealp","citeauthor","citeyear","citeyearpar","Citet","Citep","Citeauthor","ref","pageref","eqref","autoref","cref","Cref","label","url","path","includegraphics","input","include","footnote","texttt","ensuremath","phantom","hphantom","vphantom","num","unit","acrshort","acrlong","acrfull","gls","Gls"]);
+const TWO_ARG = new Set(["href","SI","qty","numrange","SIrange","qtyrange"]);
+const SAFE_SYMBOLS = new Set(["%", "$", "#", "_", "&", "{", "}", "~", "^", "\\", ",", ";", ":", "!", " ", "-", "/"]);
+const NUMERIC = /^(?:(?:[A-Za-z][A-Za-z0-9_.-]*[0-9][A-Za-z0-9_.-]*|[+\-−±]?(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:[eE][+\-−]?\d+)?(?:[A-Za-z][A-Za-z0-9_.-]*)?)(?:(?:[ \t~]|\\,)*(?:\\%|ms|us|μs|µs|ns|s|sec|seconds?|min|h|KiB|MiB|GiB|TiB|KB|MB|GB|TB|B|bytes?|req\/s|tok\/s|tokens?\/s|kHz|MHz|GHz|W|kW|J|kJ|pp|pts?|x|×|°C|fps|epochs?|seconds?|minutes?|hours?|requests?|samples?|runs?|sequences?|percent|times|millions?|billions?|trillions?)\b|[ \t~]*(?:\\%))?)/u;
+// Consume escaped characters, comments and nested groups without normalizing source.
+function escaped(t:string, i:number): boolean { let n=0; for(let j=i-1;j>=0&&t[j]==="\\";j--) n++; return n%2===1; }
+function newlineEnd(t:string,i:number,end:number):number { let j=i;while(j<end&&t[j]!=="\r"&&t[j]!=="\n")j++;if(j<end&&t[j]==="\r")j++;if(j<end&&t[j]==="\n")j++;return j; }
+function ws(t:string,i:number,end:number):number {while(i<end&&/[ \t\r\n]/.test(t[i]))i++;return i;}
+function readCommand(t:string,i:number,end:number):Command|undefined {
+  if(t[i]!=="\\"||i+1>=end)return undefined;
+  if(/[A-Za-z@]/.test(t[i+1])){let j=i+2;while(j<end&&/[A-Za-z@]/.test(t[j]))j++;if(t[j]==="*")j++;return {name:t.slice(i+1,j),end:j};}
+  return {name:t[i+1],end:i+2};
+}
+function readVerb(t:string,i:number,end:number,c:Command):number|undefined {
+  if(c.name!=="verb"&&c.name!=="verb*")return undefined;
+  const ch=t[c.end]; if(!ch || /\s/.test(ch))return undefined;
+  const j=t.indexOf(ch,c.end+1);if(j<0||j>=end||/[\r\n]/.test(t.slice(c.end+1,j)))return undefined;return j+1;
+}
+function readMath(t:string,i:number,end:number):number|undefined {
+  let opener:string,closer:string,j:number;
+  if(t.startsWith("$$",i)){opener=closer="$$";j=i+2;}
+  else if(t[i]==="$"){opener=closer="$";j=i+1;}
+  else if(t.startsWith("\\(",i)){opener="\\(";closer="\\)";j=i+2;}
+  else if(t.startsWith("\\[",i)){opener="\\[";closer="\\]";j=i+2;}
+  else return undefined;
+  for(;j<end;){
+    if(t[j]==="%"&&!escaped(t,j)){j=newlineEnd(t,j,end);continue;}
+    if(t.startsWith(closer,j)&&!escaped(t,j)){return j+closer.length;}
+    if(t[j]==="\\"&&!escaped(t,j)){const c=readCommand(t,j,end);j=c?c.end:j+1;continue;}
+    j++;
+  }return undefined;
+}
+function readGroup(t:string,i:number,end:number,open="{",close="}"):Group|undefined {
+  if(t[i]!==open)return undefined;
+  let depth=1;
+  for(let j=i+1;j<end;){
+    if(t[j]==="%"&&!escaped(t,j)){j=newlineEnd(t,j,end);continue;}
+    if(t[j]==="$"||t.startsWith("\\(",j)||t.startsWith("\\[",j)){const k=readMath(t,j,end);if(k===undefined)return undefined;j=k;continue;}
+    if(t[j]==="\\"){
+      const c=readCommand(t,j,end);if(!c)return undefined;
+      if(c.name==="verb"||c.name==="verb*"){const k=readVerb(t,j,end,c);if(k===undefined)return undefined;j=k;}else j=c.end;
+      continue;
+    }
+    // A bracket inside a brace group cannot terminate an optional arg.
+    if(open==="["&&t[j]==="{"){const g=readGroup(t,j,end);if(!g)return undefined;j=g.end;continue;}
+    if(t[j]===open)depth++;
+    if(t[j]===close&&--depth===0)return {start:i+1,end:j+1};
+    // Only decrement for actual closing chars; previous condition's short-circuit does so.
+    j++;
+  }return undefined;
+}
+function args(t:string,c:Command,end:number,count:number):{end:number;groups:Group[]}|undefined {
+  let i=c.end; let groups:Group[]=[];
+  // Optional arguments are immutable; consume any balanced ones.
+  while(count>0){
+    const j=ws(t,i,end);
+    if(j<end&&t[j]==="["){const g=readGroup(t,j,end,"[","]");if(!g)return undefined;i=g.end;continue;}
+    const g=readGroup(t,j,end);if(!g)return undefined;groups.push(g);i=g.end;count--;
+  }
+  return {end:i,groups};
+}
+function envMarker(t:string,i:number,end:number):EnvMarker|undefined {
+  const c=readCommand(t,i,end); if(!c||!(c.name==="begin"||c.name==="end"))return undefined;
+  const g=readGroup(t,ws(t,c.end,end),end);if(!g)return undefined;
+  const name=t.slice(g.start,g.end-1);if(name!=="@twocolumnfalse"&&!/^[A-Za-z][A-Za-z0-9*_-]*$/.test(name))return undefined;
+  return {name,start:i,end:g.end,begin:c.name==="begin"};
+}
+function lexAdvance(t:string,i:number,end:number):number {
+  if(t[i]==="%"&&!escaped(t,i))return newlineEnd(t,i,end);
+  if(t[i]==="$"||t.startsWith("\\(",i)||t.startsWith("\\[",i))return readMath(t,i,end)??end;
+  if(t[i]==="{")return readGroup(t,i,end)?.end??end;
+  if(t[i]==="[")return readGroup(t,i,end,"[","]")?.end??i+1;
+  if(t[i]==="\\"){
+    const c=readCommand(t,i,end);if(!c)return end;
+    if(c.name==="verb"||c.name==="verb*")return readVerb(t,i,end,c)??end;
+    return c.end;
+  }return i+1;
+}
+function verbatimEnd(t:string,m:EnvMarker,end:number):EnvMarker|undefined {
+  const marker="\\end{"+m.name+"}";
+  // Require end marker to occupy an entire logical line; directives in code are not parsed.
+  let i=m.end;while(i<end){const j=newlineEnd(t,i,end),line=t.slice(i,j);if(line.trim()===marker){const start=i+line.indexOf(marker);return {name:m.name,start,end:start+marker.length,begin:false};}i=j;}
+  return undefined;
+}
+function matchingEnd(t:string,m:EnvMarker,end:number):EnvMarker|undefined {
+  if(VERBATIM_ENVS.has(m.name))return verbatimEnd(t,m,end);
+  const stack=[m.name];for(let i=m.end;i<end;){
+    const n=t[i]==="\\"?envMarker(t,i,end):undefined;
+    if(n){if(n.begin){
+      if(VERBATIM_ENVS.has(n.name)){const k=verbatimEnd(t,n,end);if(!k)return undefined;i=k.end;continue;}
+      stack.push(n.name);
+    }else {if(stack.pop()!==n.name)return undefined; if(stack.length===0)return n;}i=n.end;continue;}
+    i=lexAdvance(t,i,end);
+  }return undefined;
+}
+function addSpan(spans:Span[],start:number,end:number,kind:string,editable=false):void {
+  if(end<=start)return;const prev=spans.at(-1);
+  if(prev&&prev.end===start&&prev.kind===kind&&prev.editable===editable&&editable){prev.end=end;return;}
+  spans.push({start,end,kind,editable});
+}
+function isNumericStart(t:string,i:number,start:number,end:number):string|undefined {
+  if(i>start&&/[A-Za-z0-9]/.test(t[i-1])&&/[A-Za-z]/.test(t[i])) return undefined;
+  const ret=NUMERIC.exec(t.slice(i,end))?.[0];
+  return ret&&/\d/.test(ret)?ret:undefined;
+}
+function scanText(t:string,start:number,end:number,spans:Span[],depth=0,macros:DisplayMacros={}):string|undefined {
+  if(depth>32)return "Maximum supported wrapper nesting exceeded";
+  let i=start;
+  while(i<end){
+    const ch=t[i];
+    if(ch==="%"&&!escaped(t,i)){
+      const j=newlineEnd(t,i,end);addSpan(spans,i,j,"comment");i=j;continue;
+    }
+    if(ch==="\r"||ch==="\n"||ch==="\t"||ch==="\uFEFF"){
+      let j=i+1;
+      if(ch==="\r"&&t[j]==="\n"&&j<end)j++;
+      if(ch==="\r"||ch==="\n")while(j<end&&/[ \t]/.test(t[j]))j++;
+      addSpan(spans,i,j,"whitespace");i=j;continue;
+    }
+    if(ch==="$"||t.startsWith("\\(",i)||t.startsWith("\\[",i)){
+      const j=readMath(t,i,end);if(j===undefined)return "Unclosed math";
+      addSpan(spans,i,j,"math");i=j;continue;
+    }
+    if(ch==="\\"){
+      const c=readCommand(t,i,end);if(!c)return "Incomplete LaTeX command";
+      const name=c.name.replace(/\*$/,"");
+      if(name==="verb"){
+        const j=readVerb(t,i,end,c);if(j===undefined)return "Unclosed verbatim literal";
+        addSpan(spans,i,j,"verbatim");i=j;continue;
+      }
+      if(TEXT_WRAPPERS.has(name)){
+        const ar=args(t,c,end,1);if(!ar)return "Unbalanced text wrapper";
+        const g=ar.groups[0];addSpan(spans,i,g.start,"structure");
+        const err=scanText(t,g.start,g.end-1,spans,depth+1,macros);if(err)return err;
+        addSpan(spans,g.end-1,g.end,"structure");i=ar.end;continue;
+      }
+      if(ONE_ARG.has(name)||TWO_ARG.has(name)){
+        const ar=args(t,c,end,TWO_ARG.has(name)?2:1);if(!ar)return "Unbalanced protected command";
+        addSpan(spans,i,ar.end,"command");i=ar.end;continue;
+      }
+      if(name==="linebreak"||name==="nolinebreak"){
+        const j=ws(t,c.end,end);const opt=t[j]==="["?readGroup(t,j,end,"[","]"):undefined;
+        if(t[j]==="["&&!opt)return "Unbalanced linebreak option";
+        const k=opt?.end??c.end;addSpan(spans,i,k,"command");i=k;continue;
+      }
+      if(SAFE_SYMBOLS.has(c.name)||["sep","and","LaTeX","TeX","ldots","dots","newline","noindent","par","quad","qquad","textbackslash","textasciitilde","textemdash","textendash","textellipsis"].includes(name)){
+        addSpan(spans,i,c.end,"command");i=c.end;continue;
+      }
+      if(Object.hasOwn(macros,c.name)){
+        const k=t.startsWith("{}",c.end)?c.end+2:c.end;addSpan(spans,i,k,"command");i=k;continue;
+      }
+      return "Unsupported command: \\"+c.name;
+    }
+    if(ch==="{"||ch==="}"){
+      if(ch==="}")return "Unmatched closing brace";
+      const g=readGroup(t,i,end);if(!g)return "Unbalanced group";
+      // Grouping syntax outside known wrappers is conservatively locked in its entirety.
+      addSpan(spans,i,g.end,"group");i=g.end;continue;
+    }
+    if(/[_^#&]/.test(ch))return "Unsupported TeX structural character";
+    if(/[+\-−±]/u.test(ch)&&t[i+1]&&/\p{N}/u.test(String.fromCodePoint(t.codePointAt(i+1)!))&&!/[0-9]/.test(t[i+1])){
+      addSpan(spans,i,i+1,"symbol");i++;continue;
+    }
+    if(/\p{N}/u.test(String.fromCodePoint(t.codePointAt(i)!))){
+      const unicodeNumber=/^[\p{N}][\p{N}.,，．％]*/u.exec(t.slice(i,end))?.[0];
+      // ASCII digits use the full unit-aware lexer below; this guard covers other numeral scripts.
+      if(unicodeNumber&&!/[0-9]/u.test(ch)){
+        const raw=unicodeNumber;
+        addSpan(spans,i,i+raw.length,"number");i+=raw.length;continue;
+      }
+    }
+    const num=isNumericStart(t,i,start,end);
+    if(num){addSpan(spans,i,i+num.length,"number");i+=num.length;continue;}
+    if(/[~<>=≤≥±×÷％＝＋－\[\]]/u.test(ch)){addSpan(spans,i,i+1,"symbol");i++;continue;}
+    addSpan(spans,i,i+1,"text",true);i++;
+  }
+  return undefined;
+}
+function normalizeSpans(t:string, spans:Span[]):Span[] {
+  const out:Span[]=[];
+  for(const s of spans){
+    if(s.editable){
+      // Protect spaces at a block/slot's leading/trailing boundary in case they are indentation or
+      // adjacent to a locked atom. Interior spaces remain editable for ordinary prose revision.
+      let a=s.start,b=s.end;
+      while(a<b&&/[ ]/.test(t[a]))a++;
+      while(b>a&&/[ ]/.test(t[b-1]))b--;
+      if(a>s.start)addSpan(out,s.start,a,"whitespace");
+      if(b>a)addSpan(out,a,b,"text",true);
+      if(s.end>b)addSpan(out,b,s.end,"whitespace");
+    }else addSpan(out,s.start,s.end,s.kind);
+  }return out;
+}
+function buildBlock(t:string,uri:string,start:number,end:number,kind:string, spans:Span[],reason?:string):SourceBlock {
+  const source=t.slice(start,end);
+  const rawHash=hashText(source);
+  const id="b_"+start+"_"+end+"_"+rawHash.slice(0,12);
+  const slots:EditSlot[]=[];const atoms:ProtectedAtom[]=[];
+  if(reason){if(end>start)atoms.push({id:"a1",start,end,text:source,kind:"readonly"});}
+  else{
+    for(const s of normalizeSpans(t,spans)){
+      if(s.editable)slots.push({id:"s"+(slots.length+1),start:s.start,end:s.end,text:t.slice(s.start,s.end)});
+      else atoms.push({id:"a"+(atoms.length+1),start:s.start,end:s.end,text:t.slice(s.start,s.end),kind:s.kind});
+    }
+  }
+  return {id,uri,kind,start,end,source,rawHash,slots,atoms,editable:!reason&&slots.some(s=>/\p{L}/u.test(s.text)),...((reason||!slots.length)?{reason:reason??"No editable prose"}:{})};
+}
+function pureBlock(t:string,uri:string,start:number,end:number,kind="paragraph",macros:DisplayMacros={}):SourceBlock {
+  const spans:Span[]=[];const err=scanText(t,start,end,spans,0,macros);
+  if(kind==="paragraph"&&!stripLatexComments(t.slice(start,end)).trim())kind="comment";
+  return buildBlock(t,uri,start,end,kind,spans,err);
+}
+function structuredBlock(t:string,uri:string,start:number,end:number,kind:string,g:Group|undefined,prefixEnd?:number,macros:DisplayMacros={}):SourceBlock {
+  const spans:Span[]=[];
+  if(g){
+    addSpan(spans,start,g.start,"structure");
+    const err=scanText(t,g.start,g.end-1,spans,0,macros);
+    if(err)return buildBlock(t,uri,start,end,kind,[],err);
+    addSpan(spans,g.end-1,end,"structure");
+  }else{
+    const k=prefixEnd??start;addSpan(spans,start,k,"structure");
+    const err=scanText(t,k,end,spans,0,macros);
+    if(err)return buildBlock(t,uri,start,end,kind,[],err);
+  }return buildBlock(t,uri,start,end,kind,spans);
+}
+function readonlyBlock(t:string,uri:string,start:number,end:number,kind:string,reason:string):SourceBlock{return buildBlock(t,uri,start,end,kind,[],reason);}
+function presented(b:SourceBlock,p:BlockPresentation):SourceBlock{return {...b,presentation:p};}
+function structure(t:string,uri:string,start:number,end:number):SourceBlock{return presented(readonlyBlock(t,uri,start,end,"structure","Protected template structure"),{role:"structure",hidden:true});}
+function metadataBlock(t:string,uri:string,start:number,end:number,role:PresentationRole,groups:Group[],hidden=false):SourceBlock{const value=groups.map(g=>t.slice(g.start,g.end-1)).join("; ");return presented(readonlyBlock(t,uri,start,end,role,"Protected academic metadata"),metadataPresentation(role,value,hidden));}
+function appendIfContent(out:SourceBlock[],t:string,uri:string,start:number,end:number,kind="paragraph",macros:DisplayMacros={}):void {
+  if(end>start&&/\S/u.test(t.slice(start,end)))out.push(pureBlock(t,uri,start,end,kind,macros));
+}
+function paragraphBreak(t:string,i:number,end:number):number|undefined {
+  if(t[i]!=="\n"&&t[i]!=="\r")return undefined;
+  let j=i+(t[i]==="\r"&&t[i+1]==="\n"?2:1);
+  while(j<end&&/[ \t]/.test(t[j]))j++;
+  if(j<end&&(t[j]==="\n"||t[j]==="\r"))return j+(t[j]==="\r"&&t[j+1]==="\n"?2:1);
+  return undefined;
+}
+function safeStructuralPrefix(t:string,i:number,start:number,caption=false):boolean {
+  const lastLF=t.lastIndexOf("\n",i-1),lastCR=t.lastIndexOf("\r",i-1);
+  const prefix=t.slice(Math.max(start,lastLF+1,lastCR+1),i).trim();
+  return !prefix||(caption&&/^\\(?:centering|raggedright|raggedleft)$/u.test(prefix));
+}
+function parseRegion(t:string,uri:string,start:number,end:number,out:SourceBlock[],depth=0,role?:PresentationRole,appendix=false,macros:DisplayMacros={}):void {
+  if(depth>32){out.push(readonlyBlock(t,uri,start,end,"environment","Maximum supported nesting exceeded"));return;}
+  let p=start;let listPrefixEnd:number|undefined;
+  function flush(k:number){
+    if(k<=p)return;
+    const before=out.length;
+    if(listPrefixEnd!==undefined){out.push(structuredBlock(t,uri,p,k,"list",undefined,listPrefixEnd,macros));listPrefixEnd=undefined;}
+    else appendIfContent(out,t,uri,p,k,"paragraph",macros);
+    if(role)for(let n=before;n<out.length;n++){const b=out[n];const content=stripLatexComments(b.source).replace(/^\s*\\item(?:\[[^\]]*\])?/u,"").trim();out[n]=presented(b,{role,...(!content?{hidden:true}:{})});}
+  }
+  for(let i=start;i<end;){
+    if(t[i]==="%"&&!escaped(t,i)){i=newlineEnd(t,i,end);continue;}
+    if(t[i]==="$"||t.startsWith("\\(",i)||t.startsWith("\\[",i)){
+      const j=readMath(t,i,end);
+      if(j===undefined){out.push(readonlyBlock(t,uri,p,end,"math","Unclosed math"));return;}
+      if(t.startsWith("$$",i)||t.startsWith("\\[",i)){flush(i);out.push(readonlyBlock(t,uri,i,j,"math","Display math"));p=j;}
+      i=j;continue;
+    }
+    const br=paragraphBreak(t,i,end);
+    if(br!==undefined){flush(i);i=br;p=i;continue;}
+    if(t[i]==="\\"){
+      const e=envMarker(t,i,end);
+      if(e){
+        if(!e.begin){out.push(readonlyBlock(t,uri,p,end,"environment","Unexpected environment boundary"));return;}
+        const cl=matchingEnd(t,e,end);
+        if(!cl){out.push(readonlyBlock(t,uri,p,end,"environment","Unclosed or mismatched environment"));return;}
+        flush(i);
+        if(TEXT_ENVS.has(e.name)){
+          out.push(presented(readonlyBlock(t,uri,e.start,e.end,"environment","Protected environment opener"),{role:"structure",hidden:true}));
+          // Optional arguments to text environments are structural, not prose.
+          let body=e.end;const j=ws(t,body,cl.start);
+          if(t[j]==="["){const g=readGroup(t,j,cl.start,"[","]");if(g){out.push(presented(readonlyBlock(t,uri,body,g.end,"environment","Protected environment options"),{role:"structure",hidden:true}));body=g.end;}}
+          parseRegion(t,uri,body,cl.start,out,depth+1,(Object.hasOwn(ENV_PRESENTATION,e.name)?ENV_PRESENTATION[e.name]:role),appendix,macros);
+          out.push(presented(readonlyBlock(t,uri,cl.start,cl.end,"environment","Protected environment closer"),{role:"structure",hidden:true}));
+        }else if(e.name==="graphicalabstract"){const nonempty=stripLatexComments(t.slice(e.end,cl.start)).trim();out.push(nonempty?readonlyBlock(t,uri,e.start,cl.end,"figure","Protected graphical abstract"):presented(readonlyBlock(t,uri,e.start,cl.end,"environment","Empty graphical abstract"),{role:"structure",hidden:true}));}
+        else if(HIDDEN_ENVS.has(e.name))out.push(presented(readonlyBlock(t,uri,e.start,cl.end,"environment","Protected template environment"),{role:"structure",hidden:true}));
+        else if(e.name==="comment")out.push(readonlyBlock(t,uri,e.start,cl.end,"comment","Hidden TeX comment environment"));
+        else if(FIG_ENVS.has(e.name))out.push(readonlyBlock(t,uri,e.start,cl.end,"figure","Protected figure structure"));
+        else if(ALGORITHM_ENVS.has(e.name))out.push(readonlyBlock(t,uri,e.start,cl.end,"algorithm","Protected algorithm source"));
+        else if(TABLE_ENVS.has(e.name))out.push(readonlyBlock(t,uri,e.start,cl.end,"table","Protected table structure"));
+        else out.push(readonlyBlock(t,uri,e.start,cl.end,MATH_ENVS.has(e.name)?"math":"environment",MATH_ENVS.has(e.name)?"Display math":"Unsupported or complex environment"));
+        i=cl.end;p=i;continue;
+      }
+      const c=readCommand(t,i,end); const name=c?.name.replace(/\*$/,"");
+      if(c&&name&&safeStructuralPrefix(t,i,p)){
+        if(name==="IEEEtitleabstractindextext"){
+          const ar=args(t,c,end,1);if(ar){const g=ar.groups[0];flush(i);out.push(structure(t,uri,i,g.start));parseRegion(t,uri,g.start,g.end-1,out,depth+1,role,appendix,macros);out.push(structure(t,uri,g.end-1,g.end));i=ar.end;p=i;continue;}
+        }
+        const m=Object.hasOwn(METADATA_COMMANDS,name)?METADATA_COMMANDS[name]:undefined;
+        if(m){const ar=args(t,c,end,m.args);if(ar){flush(i);out.push(metadataBlock(t,uri,i,ar.end,m.role,ar.groups,m.hidden));i=ar.end;p=i;continue;}}
+        const metaRole=Object.hasOwn(PROSE_METADATA_COMMANDS,name)?PROSE_METADATA_COMMANDS[name]:undefined;
+        if(metaRole){const ar=args(t,c,end,1);if(ar){flush(i);const b=structuredBlock(t,uri,i,ar.end,"paragraph",ar.groups[0],undefined,macros);out.push(presented(b,{role:metaRole,hidden:!stripLatexComments(t.slice(ar.groups[0].start,ar.groups[0].end-1)).trim()}));i=ar.end;p=i;continue;}}
+        if(LAYOUT_COMMANDS.has(name)){
+          flush(i);let k=c.end;const j=ws(t,k,end);
+          if(t[j]==="["){
+            const g=readGroup(t,j,end,"[","]");
+            if(!g){out.push(readonlyBlock(t,uri,i,end,"readonly","Malformed optional layout content"));return;}
+            k=g.end;
+            if(name==="twocolumn"){
+              out.push(structure(t,uri,i,g.start));
+              parseRegion(t,uri,g.start,g.end-1,out,depth+1,role,appendix,macros);
+              out.push(structure(t,uri,g.end-1,g.end));i=k;p=i;continue;
+            }
+          }
+          out.push(structure(t,uri,i,k));if(name==="appendix"||name==="appendices")appendix=true;i=k;p=i;continue;
+        }
+        if(role==="keywords"&&(name==="PACS"||name==="MSC"||name==="JEL")){flush(i);let k=i;while(k<end&&!/[\r\n]/u.test(t[k]))k++;const rest=t.slice(c.end,k).replace(/^\s*\[[^\]]*\]/u,"");out.push(presented(readonlyBlock(t,uri,i,k,"classification","Protected classification codes"),metadataPresentation("classification",rest)));i=k;p=i;continue;}
+      }
+      if(c&&(name==="caption"||name==="captionof")&&safeStructuralPrefix(t,i,start,true)){
+        const ar=args(t,c,end,name==="captionof"?2:1);
+        if(!ar){out.push(readonlyBlock(t,uri,p,end,"caption","Unbalanced protected caption"));return;}
+        flush(i);out.push(readonlyBlock(t,uri,i,ar.end,"caption","Protected caption"));
+        i=ar.end;p=i;continue;
+      }
+      if(c&&name==="includegraphics"&&safeStructuralPrefix(t,i,start,true)){
+        const ar=args(t,c,end,1);
+        if(ar){
+          const lineEnd=newlineEnd(t,ar.end,end);
+          const tail=t.slice(ar.end,lineEnd).replace(/\r?\n$/u,"");
+          if(/^[ \t]*(?:%[^\r\n]*)?$/u.test(tail)){
+            flush(i);out.push(readonlyBlock(t,uri,i,ar.end,"figure","Standalone image inclusion"));
+            i=ar.end;p=i;continue;
+          }
+        }
+      }
+      if(c&&(name==="title"||(name!==undefined&&HEADING.has(name)))&&safeStructuralPrefix(t,i,p)){
+        const ar=args(t,c,end,1);
+        if(!ar){out.push(readonlyBlock(t,uri,p,end,"heading","Unbalanced heading"));return;}
+        flush(i);
+        const b=structuredBlock(t,uri,i,ar.end,name==="title"?"title":"heading",ar.groups[0],undefined,macros);
+        out.push(presented(b,{role:name==="title"?"title":"heading",...(name==="title"?{hidden:!stripLatexComments(t.slice(ar.groups[0].start,ar.groups[0].end-1)).trim()}:{level:({part:0,chapter:1,section:1,subsection:2,subsubsection:3,paragraph:4,subparagraph:5} as Record<string,number>)[name!],appendix})}));
+        i=ar.end;p=i;continue;
+      }
+      if(c&&name==="item"){
+        flush(i);p=i;
+        const j=ws(t,c.end,end);const g=t[j]==="["?readGroup(t,j,end,"[","]"):undefined;
+        if(t[j]==="["&&!g){out.push(readonlyBlock(t,uri,i,end,"list","Unclosed item label"));return;}
+        listPrefixEnd=g?.end??c.end;i=listPrefixEnd;continue;
+      }
+      if(c&&(name==="input"||name==="include"||name==="includeonly"||name==="bibliography"||name==="bibliographystyle")&&safeStructuralPrefix(t,i,start)){
+        flush(i);const ar=args(t,c,end,1);
+        if(!ar){out.push(readonlyBlock(t,uri,i,end,"readonly","Unresolved file or bibliography directive"));return;}
+        out.push(readonlyBlock(t,uri,i,ar.end,"readonly","Protected file or bibliography directive"));i=ar.end;p=i;continue;
+      }
+    }
+    if(t[i]==="{"){
+      const group=readGroup(t,i,end);
+      if(!group){out.push(readonlyBlock(t,uri,p,end,"readonly","Unbalanced group"));return;}
+    }
+    i=lexAdvance(t,i,end);
+  }
+  flush(end);
+}
+
+export function parseSource(text:string,uri:string):SourceBlock[] {
+  if(!text.length)return [];
+  if(/[\uD800-\uDFFF]/u.test(text))return [readonlyBlock(text,uri,0,text.length,"readonly","Malformed UTF-16 source")];
+  if(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/u.test(text))return [readonlyBlock(text,uri,0,text.length,"readonly","Unsupported source control character")];
+  // Category-code and TeX syntax redefinitions invalidate the scanner's assumptions. Do not attempt
+  // to infer macro expansion. Reject known high-risk constructs even when they appear in comments.
+  if(/\\catcode\b/u.test(text)){
+    return [readonlyBlock(text,uri,0,text.length,"readonly","Unsupported dynamic category-code changes")];
+  }
+  if(/\\(?:def|gdef|edef|xdef|let)\s*\\(?:section|subsection|title|caption|captionof|includegraphics|multicolumn|multirow|tabularnewline|toprule|midrule|bottomrule|hline|cline|cmidrule|begin|end|item|label|cite|textbf|textit|emph)\b|\\(?:re)?newcommand\s*(?:\{\s*)?\\(?:section|subsection|subsubsection|paragraph|chapter|title|caption|captionof|includegraphics|multicolumn|multirow|tabularnewline|toprule|midrule|bottomrule|hline|cline|cmidrule|begin|end|item|label|cite|citep|citet|ref|eqref|textbf|textit|emph|textnormal|underline)\b|\\(?:re)?newenvironment\s*\{\s*(?:document|abstract|itemize|enumerate|figure\*?|subfigure\*?|table\*?|tabular\*?|tabularx|longtable|threeparttable|tikzpicture|pgfpicture)\s*\}/u.test(text)){
+    return [readonlyBlock(text,uri,0,text.length,"readonly","Unsupported syntax redefinition")];
+  }
+  const out:SourceBlock[]=[];
+  const macros=documentMacros(text);
+  let doc:EnvMarker|undefined,docClose:EnvMarker|undefined;
+  for(let i=0;i<text.length;){
+    const e=text[i]==="\\"?envMarker(text,i,text.length):undefined;
+    if(e?.begin&&e.name==="document"){doc=e;docClose=matchingEnd(text,e,text.length);break;}
+    if(e?.begin){
+      const close=matchingEnd(text,e,text.length);
+      if(close){i=close.end;continue;}
+    }
+    i=lexAdvance(text,i,text.length);
+  }
+  if(doc){
+    if(!docClose)return [readonlyBlock(text,uri,0,text.length,"readonly","Unclosed or malformed document environment")];
+    // Only explicitly recognized title prose is editable in the preamble; all other bytes locked.
+    let p=0;for(let i=0;i<doc.start;){
+      if(text[i]==="\\"){
+        const c=readCommand(text,i,doc.start);
+        if(c&&safeStructuralPrefix(text,i,p)){
+          const name=c.name.replace(/\*$/u,""),m=Object.hasOwn(METADATA_COMMANDS,name)?METADATA_COMMANDS[name]:undefined,role=Object.hasOwn(PROSE_METADATA_COMMANDS,name)?PROSE_METADATA_COMMANDS[name]:undefined;
+          if(name==="title"||m||role){const ar=args(text,c,doc.start,m?.args??1);if(ar){if(i>p)out.push(presented(readonlyBlock(text,uri,p,i,"readonly","Preamble"),{role:"structure",hidden:true}));if(m)out.push(metadataBlock(text,uri,i,ar.end,m.role,ar.groups,m.hidden));else{const b=structuredBlock(text,uri,i,ar.end,name==="title"?"title":"paragraph",ar.groups[0],undefined,macros);out.push(presented(b,{role:role??"title",hidden:!stripLatexComments(text.slice(ar.groups[0].start,ar.groups[0].end-1)).trim()}));}p=ar.end;i=p;continue;}}
+        }
+      }
+      i=lexAdvance(text,i,doc.start);
+    }
+    if(doc.end>p)out.push(presented(readonlyBlock(text,uri,p,doc.end,"readonly","Preamble/document opener"),{role:"structure",hidden:true}));
+    parseRegion(text,uri,doc.end,docClose.start,out,0,undefined,false,macros);
+    if(text.length>docClose.start)out.push(presented(readonlyBlock(text,uri,docClose.start,text.length,"readonly","Document closer/postamble"),{role:"structure",hidden:true}));
+  }else parseRegion(text,uri,0,text.length,out,0,undefined,false,macros);
+  return Object.keys(macros).length?out.map(b=>({...b,displayMacros:macros})):out;
+}
+export function modelText(block:SourceBlock):string {
+  if(!block.editable)return block.source;
+  const parts = [
+    ...block.slots.map(s=>({start:s.start,end:s.end,value:s.text})),
+    ...block.atoms.map(a=>({start:a.start,end:a.end,value:"[[LOCK_"+a.id+"]]"}))
+  ].sort((a,b)=>a.start-b.start);
+  return parts.map(p=>p.value).join("");
+}
+
+

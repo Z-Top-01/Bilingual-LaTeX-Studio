@@ -1,0 +1,59 @@
+\documentclass[final,1p,times,twocolumn]{elsarticle}
+\usepackage{amsmath,graphicx,booktabs}
+\journal{Synthetic Journal}
+\begin{document}
+\begin{frontmatter}
+\title{Synthetic Journal Template Fixture}
+\author[a]{Example Author}
+\ead{example@example.invalid}
+\affiliation[a]{organization={Example Institute}, city={Example City}, country={Example Country}}
+\begin{abstract}
+This synthetic abstract describes a reproducible method.
+\end{abstract}
+\begin{graphicalabstract}
+% empty graphical abstract
+\end{graphicalabstract}
+\begin{highlights}
+\item Synthetic highlight describes the reproducible method.
+\end{highlights}
+\begin{keyword}
+Synthetic methods \sep Reproducibility
+\end{keyword}
+\end{frontmatter}
+\section{Shared methods}\label{sec:shared}
+A journal template sentence reports a controlled synthetic result.
+
+The result follows prior work \cite{sample} and Section~\ref{sec:shared}.\footnote{Synthetic explanatory footnote.}
+
+\[
+x^2+y^2=1
+\]
+
+\[\]
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=.36\linewidth]{demo-plot.png}
+\caption{Figure source caption.}\label{fig:source}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Table source caption.}\label{tab:source}
+\begin{tabular}{lc}
+\toprule
+Method & Score \\
+\midrule
+Synthetic row & 42.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\appendix
+\section{Supplementary checks}
+This shared appendix verifies the local presentation.
+
+\begin{thebibliography}{1}
+\bibitem{sample} Example Author. Synthetic bibliographic entry. 2026.
+\end{thebibliography}
+\end{document}

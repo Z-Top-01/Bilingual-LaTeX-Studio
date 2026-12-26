@@ -1,0 +1,459 @@
+{
+  "name": "bilingual-latex-studio",
+  "displayName": "Bilingual LaTeX Studio 双语科研写作",
+  "description": "Safety-first bilingual academic LaTeX writing bridge with native VS Code floating preview.",
+  "version": "0.1.14",
+  "publisher": "local-research",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0",
+    "node": ">=22.13.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onCommand:bilingualStudio.open",
+    "onCommand:bilingualStudio.openProject",
+    "onCommand:bilingualStudio.configure",
+    "onCommand:bilingualStudio.refresh",
+    "onCommand:bilingualStudio.retranslateSelection",
+    "onCommand:bilingualStudio.setApiKey",
+    "onCommand:bilingualStudio.clearApiKey",
+    "onWebviewPanel:bilingualStudio.mirror",
+    "onCommand:bilingualStudio.moveWindow",
+    "onCommand:bilingualStudio.clearTranslationCache",
+    "onCommand:bilingualStudio.showDiagnostics",
+    "onLanguage:latex",
+    "onLanguage:markdown",
+    "onCommand:bilingualStudio.legacy.openPreview",
+    "onCommand:bilingualStudio.legacy.refreshPreview",
+    "onCommand:bilingualStudio.legacy.fullRetranslate",
+    "onCommand:bilingualStudio.legacy.setApiKey",
+    "onCommand:bilingualStudio.legacy.validateApiConnection",
+    "onCommand:bilingualStudio.legacy.openSettings",
+    "onCommand:bilingualStudio.legacy.showLogs",
+    "onCommand:bilingualStudio.legacy.clearCache",
+    "onCommand:bilingualStudio.legacy.clearChangeMarkers"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts && node --test tests/legacy-baseline.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
+    "package": "vsce package --no-dependencies --allow-missing-repository --out releases/bilingual-latex-studio-0.1.14.vsix",
+    "test:integration": "node scripts/test-integration.cjs",
+    "build:legacy": "node scripts/recover-legacy-build.cjs",
+    "pretest": "npm run build",
+    "legacy:import": "node scripts/import-legacy.cjs"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "bilingualStudio.open",
+        "title": "双语 LaTeX Studio: 打开中文镜像",
+        "icon": {
+          "light": "media/icons/mirror-light.svg",
+          "dark": "media/icons/mirror-dark.svg"
+        }
+      },
+      {
+        "command": "bilingualStudio.openProject",
+        "title": "双语 LaTeX Studio: 打开多文件论文"
+      },
+      {
+        "command": "bilingualStudio.refresh",
+        "title": "双语 LaTeX Studio: 同步译文（复用本地记录）"
+      },
+      {
+        "command": "bilingualStudio.retranslateSelection",
+        "title": "双语 LaTeX Studio: 重新翻译所选段落"
+      },
+      {
+        "command": "bilingualStudio.configure",
+        "title": "双语 LaTeX Studio: 配置翻译模型"
+      },
+      {
+        "command": "bilingualStudio.setApiKey",
+        "title": "双语 LaTeX Studio: 设置 API Key"
+      },
+      {
+        "command": "bilingualStudio.clearApiKey",
+        "title": "双语 LaTeX Studio: 删除 API Key"
+      },
+      {
+        "command": "bilingualStudio.moveWindow",
+        "title": "双语 LaTeX Studio: 将中文镜像移至独立窗口"
+      },
+      {
+        "command": "bilingualStudio.showDiagnostics",
+        "title": "双语 LaTeX Studio: 查看脱敏 API 诊断"
+      },
+      {
+        "command": "bilingualStudio.legacy.openPreview",
+        "title": "Bilingual LaTeX Studio (Legacy): Open Preview"
+      },
+      {
+        "command": "bilingualStudio.legacy.refreshPreview",
+        "title": "Bilingual LaTeX Studio (Legacy): Refresh Preview"
+      },
+      {
+        "command": "bilingualStudio.legacy.fullRetranslate",
+        "title": "Bilingual LaTeX Studio (Legacy): Full Retranslate Current File (Costly)"
+      },
+      {
+        "command": "bilingualStudio.legacy.setApiKey",
+        "title": "Bilingual LaTeX Studio (Legacy): Set API Key"
+      },
+      {
+        "command": "bilingualStudio.legacy.validateApiConnection",
+        "title": "Bilingual LaTeX Studio (Legacy): Validate API Connection"
+      },
+      {
+        "command": "bilingualStudio.legacy.openSettings",
+        "title": "Bilingual LaTeX Studio (Legacy): Open Settings"
+      },
+      {
+        "command": "bilingualStudio.legacy.showLogs",
+        "title": "Bilingual LaTeX Studio (Legacy): Show Logs"
+      },
+      {
+        "command": "bilingualStudio.legacy.clearCache",
+        "title": "Bilingual LaTeX Studio (Legacy): Clear Cache"
+      },
+      {
+        "command": "bilingualStudio.legacy.clearChangeMarkers",
+        "title": "Bilingual LaTeX Studio (Legacy): Clear Change Marks"
+      }
+    ],
+    "configuration": [
+      {
+        "title": "双语 LaTeX Studio",
+        "properties": {
+          "bilingualStudio.providerMode": {
+            "type": "string",
+            "enum": [
+              "mock",
+              "openai"
+            ],
+            "default": "mock",
+            "description": "mock 不联网，仅用于合成样例演示；openai 使用用户配置的模型 API。",
+            "scope": "machine"
+          },
+          "bilingualStudio.baseUrl": {
+            "type": "string",
+            "default": "https://api.openai.com/v1",
+            "description": "OpenAI-compatible Base URL，不包含 chat/completions。",
+            "scope": "machine"
+          },
+          "bilingualStudio.model": {
+            "type": "string",
+            "default": "",
+            "description": "模型名称；由用户配置。",
+            "scope": "machine"
+          },
+          "bilingualStudio.timeoutMs": {
+            "type": "number",
+            "minimum": 1000,
+            "maximum": 300000,
+            "default": 60000,
+            "description": "翻译超时（毫秒）。"
+          },
+          "bilingualStudio.translationConcurrency": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 30,
+            "description": "所有 VS Code 窗口共享的翻译并发上限（非速率保证）。缓存命中不占请求；降低上限仅影响新请求，已在途请求继续完成。",
+            "scope": "application"
+          },
+          "bilingualStudio.debounceMs": {
+            "type": "number",
+            "minimum": 200,
+            "maximum": 3000,
+            "default": 900,
+            "description": "英文缓冲区增量同步防抖（毫秒）。"
+          },
+          "bilingualStudio.glossary": {
+            "type": "object",
+            "default": {
+              "KV cache": "KV 缓存",
+              "Prefill": "预填充",
+              "Decode": "解码",
+              "TTFT": "首 Token 延迟",
+              "ITL": "Token 间时延",
+              "Joint Goodput": "联合良吞吐"
+            },
+            "description": "项目级学术术语表。"
+          },
+          "bilingualStudio.styleRules": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [
+              "Preserve author meaning, claims, qualifications, causal direction and any numerical evidence.",
+              "Use concise natural academic English."
+            ],
+            "description": "学术英文修订规则。"
+          },
+          "bilingualStudio.autoWriteback": {
+            "type": "boolean",
+            "default": false,
+            "description": "仅允许安全、明确的普通文字改动自动回写；默认关闭。"
+          }
+        }
+      },
+      {
+        "title": "Bilingual LaTeX Studio · Legacy：翻译服务",
+        "order": 1,
+        "properties": {
+          "bilingualStudio.legacy.provider": {
+            "type": "string",
+            "order": 1,
+            "enum": [
+              "deepseek",
+              "siliconflow",
+              "openai",
+              "ollama",
+              "custom"
+            ],
+            "enumDescriptions": [
+              "使用 DeepSeek 官方服务。地址和模型留空时自动采用默认值，填写密钥即可开始设置。",
+              "使用硅基流动。地址留空时使用官方接口，需要填写 API key 和账户可用的聊天模型名称。",
+              "使用 OpenAI 官方服务。地址可留空，需要填写 API key 和可用的聊天模型名称。",
+              "使用本机运行的 Ollama。通常不需要 API key，需要填写已经下载的模型名称。",
+              "使用其他兼容 OpenAI Chat Completions 的接口。当前需要填写接口地址、模型名称和 API key。"
+            ],
+            "default": "deepseek",
+            "markdownDescription": "选择用来翻译的服务，默认是 DeepSeek。首次使用请运行 **Bilingual LaTeX Studio (Legacy): Open Settings**，在中文设置页填写必要信息并测试连接。",
+            "enumItemLabels": [
+              "DeepSeek",
+              "硅基流动（SiliconFlow）",
+              "OpenAI",
+              "Ollama（本地模型）",
+              "自定义兼容接口"
+            ]
+          },
+          "bilingualStudio.legacy.model": {
+            "type": "string",
+            "order": 2,
+            "default": "",
+            "markdownDescription": "模型名称。DeepSeek 留空时使用 `deepseek-v4-flash`，一般不用改。使用硅基流动（SiliconFlow）、OpenAI、Ollama 或自定义接口时【必填】，请填写该服务实际提供的聊天模型名称。"
+          },
+          "bilingualStudio.legacy.baseUrl": {
+            "type": "string",
+            "order": 3,
+            "default": "",
+            "markdownDescription": "接口地址。自定义服务【必填】；其他服务留空即可使用默认地址：DeepSeek 为 `https://api.deepseek.com`，硅基流动为 `https://api.siliconflow.cn/v1`，OpenAI 为 `https://api.openai.com/v1`，Ollama 为 `http://localhost:11434/v1`。不要追加 `/chat/completions`。"
+          }
+        }
+      },
+      {
+        "title": "Bilingual LaTeX Studio · Legacy：预览与使用",
+        "order": 2,
+        "properties": {
+          "bilingualStudio.legacy.updateMode": {
+            "type": "string",
+            "order": 10,
+            "enum": [
+              "onSave",
+              "manual"
+            ],
+            "default": "onSave",
+            "markdownDescription": "什么时候更新中文预览。默认在保存源文件时刷新；选择手动后，需要点击预览顶部的 Refresh。",
+            "enumItemLabels": [
+              "保存文件时刷新（推荐）",
+              "手动刷新"
+            ],
+            "enumDescriptions": [
+              "保存文件后，更新对应的中文和公式。",
+              "只在点击 Refresh 或运行刷新命令时更新预览。"
+            ]
+          },
+          "bilingualStudio.legacy.showChangeMarkers": {
+            "type": "boolean",
+            "order": 11,
+            "default": true,
+            "markdownDescription": "标出修改、新增和删除的内容。连续保存会保留这一轮的标记，点 Clear marks 后从当前内容重新比较。"
+          },
+          "bilingualStudio.legacy.previewFontFamily": {
+            "type": "string",
+            "order": 12,
+            "enum": [
+              "system",
+              "Microsoft YaHei",
+              "PingFang SC",
+              "Noto Sans CJK SC",
+              "Source Han Sans SC",
+              "SimSun",
+              "SimHei",
+              "KaiTi",
+              "FangSong",
+              "LXGW WenKai",
+              "custom"
+            ],
+            "default": "system",
+            "markdownDescription": "中文预览使用的字体，默认跟随系统。选择自定义时，再填写下面的自定义字体。所选字体需要已安装在电脑上。",
+            "enumItemLabels": [
+              "跟随系统（推荐）",
+              "微软雅黑",
+              "苹方",
+              "Noto Sans CJK SC",
+              "思源黑体",
+              "宋体",
+              "黑体",
+              "楷体",
+              "仿宋",
+              "霞鹜文楷",
+              "自定义字体"
+            ]
+          },
+          "bilingualStudio.legacy.previewCustomFontFamily": {
+            "type": "string",
+            "order": 13,
+            "default": "",
+            "markdownDescription": "仅在上面的字体选择“自定义”时填写。可以填写已安装的字体名，例如 `LXGW WenKai`；也支持用逗号分隔多个备用字体。"
+          },
+          "bilingualStudio.legacy.previewFontSize": {
+            "type": "number",
+            "order": 14,
+            "default": 14.5,
+            "minimum": 12,
+            "maximum": 22,
+            "markdownDescription": "中文预览的字号，单位为像素。默认 14.5，可在 12 到 22 之间调整。"
+          },
+          "bilingualStudio.legacy.glossary": {
+            "type": "object",
+            "order": 15,
+            "default": {},
+            "markdownDescription": "希望译文统一使用的术语。左边填英文，右边填中文，例如 `loss function` 对应 `损失函数`。没有特别要求时留空即可。"
+          }
+        }
+      },
+      {
+        "title": "Bilingual LaTeX Studio · Legacy：高级参数",
+        "order": 3,
+        "properties": {
+          "bilingualStudio.legacy.temperature": {
+            "type": "number",
+            "order": 30,
+            "default": 0.2,
+            "minimum": 0,
+            "maximum": 2,
+            "markdownDescription": "控制译文措辞的变化程度。默认 0.2，一般不用改；值越高，措辞变化通常越多。"
+          },
+          "bilingualStudio.legacy.maxBlocksPerRequest": {
+            "type": "number",
+            "order": 31,
+            "default": 12,
+            "minimum": 1,
+            "maximum": 100,
+            "markdownDescription": "每次向模型发送的内容块数量，默认 12。接口经常返回不完整结果时，可以适当调小。"
+          },
+          "bilingualStudio.legacy.maxBlocksPerRefresh": {
+            "type": "number",
+            "order": 32,
+            "default": 0,
+            "minimum": 0,
+            "maximum": 2000,
+            "markdownDescription": "一次刷新最多翻译多少个内容块。默认 0 表示不限制，会补齐所有需要翻译的内容。只有测试长文档时才需要限制数量。"
+          },
+          "bilingualStudio.legacy.maxBlockChars": {
+            "type": "number",
+            "order": 33,
+            "default": 2500,
+            "minimum": 400,
+            "maximum": 12000,
+            "markdownDescription": "正文内容块的最大字符数，默认 2500。超过这个长度的段落会拆开处理，一般不用改。"
+          },
+          "bilingualStudio.legacy.maxRequestChars": {
+            "type": "number",
+            "order": 34,
+            "default": 9000,
+            "minimum": 1000,
+            "maximum": 50000,
+            "markdownDescription": "一次翻译请求允许包含的大致字符数，默认 9000。接口提示输入过长时可以调小；公式和引用经过保护后再计数。"
+          },
+          "bilingualStudio.legacy.requestTimeoutMs": {
+            "type": "number",
+            "order": 35,
+            "default": 60000,
+            "minimum": 5000,
+            "maximum": 300000,
+            "markdownDescription": "等待单次接口响应的最长时间，单位为毫秒。默认 60000，也就是 60 秒。服务响应较慢时可以适当增加。"
+          },
+          "bilingualStudio.legacy.refreshDebounceMs": {
+            "type": "number",
+            "order": 36,
+            "default": 800,
+            "minimum": 0,
+            "maximum": 10000,
+            "markdownDescription": "保存后等待多久再刷新，单位为毫秒。默认 800；短时间内连续保存会合并处理，避免重复请求。"
+          },
+          "bilingualStudio.legacy.translateComments": {
+            "type": "boolean",
+            "order": 37,
+            "default": false,
+            "markdownDescription": "是否翻译源码里的注释。默认关闭，LaTeX 的 % 注释和 Markdown 的 HTML 注释不会进入中文预览，也不会因此产生翻译请求。"
+          },
+          "bilingualStudio.legacy.showReferenceMarkersInTranslations": {
+            "type": "boolean",
+            "order": 38,
+            "default": false,
+            "markdownDescription": "是否在中文译文中显示 `[cite]`、`[ref]`、`[url]` 等位置标记。默认关闭。尚未翻译的原文仍会显示安全的位置标记。"
+          },
+          "bilingualStudio.legacy.enableJsonMode": {
+            "type": "boolean",
+            "order": 39,
+            "default": true,
+            "markdownDescription": "要求模型按 JSON 格式返回译文，默认开启。如果所用接口明确不支持 JSON 模式，可以关闭后重新测试连接。"
+          },
+          "bilingualStudio.legacy.apiKey": {
+            "type": "string",
+            "order": 90,
+            "default": "",
+            "scope": "machine",
+            "markdownDescription": "仅用于兼容旧配置。通过中文设置页保存的密钥不会显示在这里；这里填写的值也不会覆盖已安全保存的密钥。",
+            "markdownDeprecationMessage": "请运行 **Bilingual LaTeX Studio (Legacy): Open Settings** 设置 API key。新的设置页会安全保存密钥，并显示是否已经保存。"
+          }
+        }
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "bilingualStudio.open",
+          "group": "navigation@0",
+          "when": "resourceScheme == file || resourceScheme == untitled"
+        },
+        {
+          "command": "bilingualStudio.legacy.openPreview",
+          "when": "resourceExtname == .tex || resourceExtname == .md || resourceExtname == .markdown",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "bilingualStudio.retranslateSelection",
+          "group": "1_modification@8",
+          "when": "resourceScheme == file && resourceExtname == .tex"
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.0",
+    "playwright": "1.62.1",
+    "yauzl": "3.4.0"
+  }
+}

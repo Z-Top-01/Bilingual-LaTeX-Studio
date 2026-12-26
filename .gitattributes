@@ -1,0 +1,19 @@
+# Normalize code without changing byte-exact LaTeX regression fixtures.
+* text=auto
+*.ts text eol=lf
+*.js text eol=lf
+*.cjs text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.css text eol=lf
+*.py text eol=lf
+/fixtures/paper/** -text
+/tests/fixtures/** -text
+/examples/** -text
+/bilingual-demo.tex -text
+/legacy/LICENSE.md -text
+/legacy/licenses/** -text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.pdf binary

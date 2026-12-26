@@ -1,0 +1,47 @@
+\documentclass{article}
+\usepackage{graphicx,booktabs,tabularx,longtable,multirow,subcaption,amsmath}
+\graphicspath{{assets/}}
+\begin{document}
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=.42\linewidth]{plot}
+  \includegraphics[width=.42\linewidth]{photo.jpg}
+  \caption{Synthetic PNG and JPEG sources.}
+\end{figure}
+\begin{figure}[ht]
+  \centering
+  \begin{subfigure}{.45\linewidth}
+    \includegraphics[width=\linewidth]{vector.svg}
+    \caption{Local SVG diagram.}
+  \end{subfigure}
+  \begin{subfigure}{.45\linewidth}
+    \includegraphics[page=2,width=\linewidth]{chart.pdf}
+    \caption{PDF second page.}
+  \end{subfigure}
+  \caption{Two synthetic subfigures.}
+\end{figure}
+\begin{table}[ht]
+  \centering
+  \caption{Synthetic measurement comparison.}
+  \begin{tabular}{lcc}
+    \toprule
+    Method & \multicolumn{2}{c}{Metrics} \\
+    \midrule
+    \multirow{2}{*}{Layerwise} & 64 & 74.9\% \\
+      & 128 & $M_1(q)=2qhds$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+\begin{tabularx}{\linewidth}{X|c}
+  \hline
+  Entry & Value \\
+  \hline
+  Editable sample & 45.6 \\
+  \hline
+\end{tabularx}
+\begin{longtable}{lc}
+  Item & Amount \\
+  \hline
+  Long table sample & 18.4 \\
+\end{longtable}
+\end{document}

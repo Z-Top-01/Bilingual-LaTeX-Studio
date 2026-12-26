@@ -1,0 +1,46 @@
+\documentclass{article} % COMMENT_SENTINEL_PREAMBLE
+\usepackage{amsmath,graphicx,booktabs,comment}
+\begin{document}
+% COMMENT_SENTINEL_STANDALONE
+
+The method significantly improves throughput. % COMMENT_SENTINEL_PROSE
+
+The utilization is 75\% and the literal is \verb|literal%marker|. % COMMENT_SENTINEL_PERCENT
+
+\[
+a=1 % COMMENT_SENTINEL_FORMULA_INTERNAL
++b
+\]
+
+\[
+z=2
+\] % COMMENT_SENTINEL_FORMULA_NEIGHBOR
+
+\begin{figure}[ht]
+\includegraphics{assets/plot.png} % COMMENT_SENTINEL_FIGURE
+\caption{Original figure caption % COMMENT_SENTINEL_FIGURE_CAPTION
+continues.}
+\end{figure}
+
+\begin{table}
+\caption{Original table caption % COMMENT_SENTINEL_TABLE_CAPTION
+continues.}
+\begin{tabular}{lc}
+\toprule
+Metric & Value \\
+\midrule
+Commented cell % COMMENT_SENTINEL_CELL
+ continuation & 12.5 \\
+Editable cell & 45.6 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{verbatim}
+literal%verbatim marker
+\end{verbatim}
+
+\begin{comment}
+COMMENT_SENTINEL_COMMENT_ENV
+\end{comment}
+\end{document} % COMMENT_SENTINEL_END

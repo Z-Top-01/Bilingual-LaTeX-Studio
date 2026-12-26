@@ -1,0 +1,190 @@
+{
+  "name": "bilingual-latex-studio",
+  "displayName": "Bilingual LaTeX Studio 双语科研写作",
+  "description": "Safety-first bilingual academic LaTeX writing bridge with native VS Code floating preview.",
+  "version": "0.1.14",
+  "publisher": "local-research",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0",
+    "node": ">=22.13.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onCommand:bilingualStudio.open",
+    "onCommand:bilingualStudio.openProject",
+    "onCommand:bilingualStudio.configure",
+    "onCommand:bilingualStudio.refresh",
+    "onCommand:bilingualStudio.retranslateSelection",
+    "onCommand:bilingualStudio.setApiKey",
+    "onCommand:bilingualStudio.clearApiKey",
+    "onWebviewPanel:bilingualStudio.mirror",
+    "onCommand:bilingualStudio.moveWindow",
+    "onCommand:bilingualStudio.clearTranslationCache",
+    "onCommand:bilingualStudio.showDiagnostics"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "check": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts && node --test tests/legacy-baseline.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
+    "package": "vsce package --no-dependencies --allow-missing-repository --out releases/bilingual-latex-studio-0.1.14.vsix",
+    "test:integration": "node scripts/test-integration.cjs",
+    "build:legacy": "node scripts/recover-legacy-build.cjs",
+    "pretest": "npm run build",
+    "legacy:import": "node scripts/import-legacy.cjs"
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "bilingualStudio.open",
+        "title": "双语 LaTeX Studio: 打开中文镜像",
+        "icon": {
+          "light": "media/icons/mirror-light.svg",
+          "dark": "media/icons/mirror-dark.svg"
+        }
+      },
+      {
+        "command": "bilingualStudio.openProject",
+        "title": "双语 LaTeX Studio: 打开多文件论文"
+      },
+      {
+        "command": "bilingualStudio.refresh",
+        "title": "双语 LaTeX Studio: 同步译文（复用本地记录）"
+      },
+      {
+        "command": "bilingualStudio.retranslateSelection",
+        "title": "双语 LaTeX Studio: 重新翻译所选段落"
+      },
+      {
+        "command": "bilingualStudio.configure",
+        "title": "双语 LaTeX Studio: 配置翻译模型"
+      },
+      {
+        "command": "bilingualStudio.setApiKey",
+        "title": "双语 LaTeX Studio: 设置 API Key"
+      },
+      {
+        "command": "bilingualStudio.clearApiKey",
+        "title": "双语 LaTeX Studio: 删除 API Key"
+      },
+      {
+        "command": "bilingualStudio.moveWindow",
+        "title": "双语 LaTeX Studio: 将中文镜像移至独立窗口"
+      },
+      {
+        "command": "bilingualStudio.showDiagnostics",
+        "title": "双语 LaTeX Studio: 查看脱敏 API 诊断"
+      }
+    ],
+    "configuration": {
+      "title": "双语 LaTeX Studio",
+      "properties": {
+        "bilingualStudio.providerMode": {
+          "type": "string",
+          "enum": [
+            "mock",
+            "openai"
+          ],
+          "default": "mock",
+          "description": "mock 不联网，仅用于合成样例演示；openai 使用用户配置的模型 API。",
+          "scope": "machine"
+        },
+        "bilingualStudio.baseUrl": {
+          "type": "string",
+          "default": "https://api.openai.com/v1",
+          "description": "OpenAI-compatible Base URL，不包含 chat/completions。",
+          "scope": "machine"
+        },
+        "bilingualStudio.model": {
+          "type": "string",
+          "default": "",
+          "description": "模型名称；由用户配置。",
+          "scope": "machine"
+        },
+        "bilingualStudio.timeoutMs": {
+          "type": "number",
+          "minimum": 1000,
+          "maximum": 300000,
+          "default": 60000,
+          "description": "翻译超时（毫秒）。"
+        },
+        "bilingualStudio.translationConcurrency": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 30,
+          "description": "所有 VS Code 窗口共享的翻译并发上限（非速率保证）。缓存命中不占请求；降低上限仅影响新请求，已在途请求继续完成。",
+          "scope": "application"
+        },
+        "bilingualStudio.debounceMs": {
+          "type": "number",
+          "minimum": 200,
+          "maximum": 3000,
+          "default": 900,
+          "description": "英文缓冲区增量同步防抖（毫秒）。"
+        },
+        "bilingualStudio.glossary": {
+          "type": "object",
+          "default": {
+            "KV cache": "KV 缓存",
+            "Prefill": "预填充",
+            "Decode": "解码",
+            "TTFT": "首 Token 延迟",
+            "ITL": "Token 间时延",
+            "Joint Goodput": "联合良吞吐"
+          },
+          "description": "项目级学术术语表。"
+        },
+        "bilingualStudio.styleRules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "Preserve author meaning, claims, qualifications, causal direction and any numerical evidence.",
+            "Use concise natural academic English."
+          ],
+          "description": "学术英文修订规则。"
+        },
+        "bilingualStudio.autoWriteback": {
+          "type": "boolean",
+          "default": false,
+          "description": "仅允许安全、明确的普通文字改动自动回写；默认关闭。"
+        }
+      }
+    },
+    "menus": {
+      "editor/title": [
+        {
+          "command": "bilingualStudio.open",
+          "group": "navigation@0",
+          "when": "resourceScheme == file || resourceScheme == untitled"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "bilingualStudio.retranslateSelection",
+          "group": "1_modification@8",
+          "when": "resourceScheme == file && resourceExtname == .tex"
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.6.0",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.9.0",
+    "playwright": "1.62.1",
+    "yauzl": "3.4.0"
+  }
+}

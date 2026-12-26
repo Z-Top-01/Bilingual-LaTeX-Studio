@@ -1,0 +1,73 @@
+\documentclass{article}
+\usepackage{graphicx,booktabs,tabularx,longtable,multirow,subcaption,tikz}
+\graphicspath{{assets/}}
+\begin{document}
+
+\begin{figure}[ht]
+  \centering
+  \includegraphics[width=.40\linewidth]{plot}
+  \includegraphics[height=12mm,angle=15]{photo.jpg}
+  \caption{Raw figure caption, never translate automatically.}
+  \label{fig:raw}
+\end{figure}
+
+\begin{figure}[ht]
+  \centering
+  \begin{subfigure}{.45\linewidth}
+    \includegraphics[width=\linewidth]{vector.svg}
+    \caption{Left source caption.}
+  \end{subfigure}
+  \begin{subfigure}{.45\linewidth}
+    \includegraphics[page=2,width=\linewidth]{chart.pdf}
+    \caption{Right source caption.}
+  \end{subfigure}
+  \caption{Raw multi-panel caption.}
+\end{figure}
+
+\begin{table}[ht]
+  \centering
+  \caption{Raw table caption, never translate automatically.}
+  \label{tab:raw}
+  \begin{tabular}{lcc}
+    \toprule
+    Method & \multicolumn{2}{c}{Score} \\
+    \midrule
+    \multirow{2}{*}{Group} & 12.5 & $x^2$ \\
+      & 22.5 & 31.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{tabularx}{\linewidth}{X|c}
+\hline
+Entry & Value \\
+\hline
+Plain cell & 45.6 \\
+\hline
+\end{tabularx}
+
+\begin{longtable}{lc}
+Item & Amount \\
+\hline
+Long item & 18.4 \\
+\end{longtable}
+
+\begin{figure}
+  \begin{tikzpicture}
+    \draw (0,0) -- (1,1);
+  \end{tikzpicture}
+  \caption{Unsupported complex drawing.}
+\end{figure}
+
+\begin{figure}
+  \includegraphics{not-found.png}
+  \caption{Missing asset.}
+\end{figure}
+
+\begin{figure}
+  \includegraphics{../outside.png}
+  \includegraphics{https://example.invalid/remote.png}
+  \caption{Unsafe asset paths.}
+\end{figure}
+
+\end{document}
