@@ -1,3 +1,9 @@
+# 0.2.3
+
+- 修复受保护数值后孤立的句尾 `on average.` 在分段翻译中可能被省略的问题：本地明确保留平均限定语义；其余实义片段仍严格验证，不允许缺失或纯标点替代。保留原始数值、公式、结构与历史译文。
+- 增加无原文、译文、密钥、路径或接口地址的协议形状诊断，定位缺失、重复、空值和标点片段；保留有限重试机制。
+- English: handle the exact isolated trailing average qualifier deterministically; preserve strict substantive-gap checks and all locks. Add content-free response-shape diagnostics without changing translation-memory keys or retry bounds.
+
 # 0.2.2
 
 - 修复高锁密集段落中孤立句首英文定冠词 `The` 的中文省译兼容问题：只在后接保护标记且存在其他实义文字时本地处理，不再强制模型为该片段生成虚构文字。

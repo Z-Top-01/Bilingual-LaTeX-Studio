@@ -69,3 +69,19 @@ test("unknown errors, codes, phase labels and malicious getters cannot leak or d
   const disposed = new Diagnostics({ appendLine() { throw new Error("disposed"); } });
   assert.doesNotThrow(() => disposed.record("api-test", 1));
 });
+
+test("segment diagnostics use only fixed enums and bounded counts, never arbitrary fields",()=>{
+  const {lines,log}=capture();
+  const diagnostic={
+    protocol:"compact",stage:"entry",root:"object",collection:"array",expected:4,actual:4,rootKeys:1,
+    pairCount:4,objectCount:0,otherCount:0,malformed:0,missingIds:1,duplicateIds:1,unknownIds:0,invalidIds:0,
+    valueType:0,valueString:4,valueArray:0,valueObject:0,valueNumber:0,valueBoolean:0,valueNull:0,valueMissing:0,valueOther:0,
+    blank:1,noLetters:1,firstNoLettersOrdinal:4,punctuationOnly:1,digitOnly:0,reserved:0,backslash:0,oversized:0,resultSize:0,resultLocks:0,resultProse:0,resultEcho:0,
+    unknownField:"PRIVATE_RESPONSE_CONTENT",other:"API_KEY_EXAMPLE"
+  } as const;
+  log.record("retry",5,new ProviderError("SCHEMA","private error",undefined,undefined,"segments",diagnostic));
+  assert.match(lines[0],/segment_shape=protocol=compact,stage=entry,root=object,collection=array,expected=4,actual=4/);
+  assert.match(lines[0],/missingIds=1,duplicateIds=1,unknownIds=0/);
+  assert.match(lines[0],/firstNoLettersOrdinal=4,punctuationOnly=1/);
+  assert.doesNotMatch(lines[0],/PRIVATE_RESPONSE_CONTENT|API_KEY_EXAMPLE|private error|unknownField/);
+});

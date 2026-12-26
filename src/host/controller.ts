@@ -12,7 +12,7 @@ import { inlineTargets,validateInlineRevision,validateExplicitRichEdit,isExplici
 import { formulaTargets,validateFormulaEdit } from '../core/formula';
 import { tableViews,validateTableCellEdit } from '../core/table';
 import { validateInsertParagraph,validateDeleteParagraph } from '../core/structure';
-import { createProvider,ProviderConfig,TranslationProvider,RevisionResult,ProviderError,revisionModelInput,createProseModelInput,removeSourceCommentsFromMirrorText } from '../core/provider';
+import { createProvider,ProviderConfig,TranslationProvider,RevisionResult,ProviderError,formatSegmentDiagnostic,revisionModelInput,createProseModelInput,removeSourceCommentsFromMirrorText } from '../core/provider';
 import { cacheKey } from '../core/cache';
 import { LocalStore,StoredDraft,StoredOperation } from './store';
 import { secretForEndpoint } from './secrets';
@@ -748,8 +748,9 @@ export class StudioController implements vscode.Disposable {
     };
     // Only the actual cache-miss generator enters the shared network permit.
     // Cache hits and cross-window duplicate waits consume no network permits.
-    let protocol:'single'|'segments'|'compact'='single';
+    let protocol:'single'|'segments'|'compact'='single';const segmentShapes:string[]=[];
     for(let attempt=0;;attempt++){
+      const attemptStarted=Date.now();
       guard();
       try{await this.limiterConfigWork;}catch{throw new ProviderError('CONFIG','本地并发控制不可用，请检查插件设置后同步。');}
       guard();
@@ -769,6 +770,7 @@ export class StudioController implements vscode.Disposable {
         return value;
       }catch(e){
         failure=e;
+        if(!signal.aborted&&e instanceof ProviderError&&e.segmentDiagnostic){const shape=formatSegmentDiagnostic(e.segmentDiagnostic);if(shape){segmentShapes.push(shape);this.diagnostics?.record('retry',Date.now()-attemptStarted,e);}}
         if(!signal.aborted&&e instanceof ProviderError){
           const isRate=e.code==='HTTP'&&e.status===429;
           const isNetwork=['NETWORK','TIMEOUT'].includes(e.code)||(e.code==='HTTP'&&(e.status??0)>=500);
@@ -794,7 +796,10 @@ export class StudioController implements vscode.Disposable {
       const retryProtocol:'segments'|'compact'|undefined=canRetry&&failure instanceof ProviderError&&failure.code==='SCHEMA'&&protocol==='single'?failure.translationFallback:undefined;
       const retryRate=canRetry&&failure instanceof ProviderError&&failure.code==='HTTP'&&failure.status===429&&(failure.retryAfterMs??0)<=60_000;
       if(retryProtocol)protocol=retryProtocol;
-      if(!retryProtocol&&!retryRate)throw failure;
+      if(!retryProtocol&&!retryRate){
+        if(failure instanceof ProviderError&&failure.code==='SCHEMA'&&segmentShapes.length)failure.message='分段翻译未返回完整且有效的片段；已保护锁定标记和原文。脱敏协议诊断：'+segmentShapes.join(' | ');
+        throw failure;
+      }
       // At most ONE extra request per generation, for proven marker/segment failure OR
       // rate-limit (not both). Each actual attempt obtains a global permit;
       // ambiguous network/timeout/auth are never replayed blindly.

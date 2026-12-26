@@ -1,4 +1,4 @@
-import { ProviderError } from "../core/provider";
+import { ProviderError,formatSegmentDiagnostic } from "../core/provider";
 
 /** vscode.OutputChannel satisfies this interface; plain injected sinks make testing isolated. */
 export interface DiagnosticSink {
@@ -43,18 +43,19 @@ function safeElapsed(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value)
     ? Math.min(86_400_000, Math.max(0, Math.round(value))) : 0;
 }
-function classify(error: unknown): { code: KnownCode | "UNKNOWN"; status?: number; reason?: Reason } {
+function classify(error: unknown): { code: KnownCode | "UNKNOWN"; status?: number; reason?: Reason; segmentShape?:string } {
   try {
     if (!(error instanceof ProviderError)) return { code: "UNKNOWN" };
     const rawCode: unknown = error.code;
     if (typeof rawCode !== "string" || !CODES.has(rawCode)) return { code: "UNKNOWN" };
     const code = rawCode as KnownCode;
-    const info: { code: KnownCode; status?: number; reason?: Reason } = { code };
+    const info: { code: KnownCode; status?: number; reason?: Reason; segmentShape?:string } = { code };
     // Only a trusted ProviderError HTTP status may appear. Unknown errors and fields are ignored.
     const status: unknown = error.status;
     if (code === "HTTP" && typeof status === "number" && Number.isInteger(status)
         && status >= 100 && status <= 599) info.status = status;
     if (code === "SCHEMA") {
+      info.segmentShape=formatSegmentDiagnostic(error.segmentDiagnostic);
       const message: unknown = error.message;
       info.reason = typeof message === "string" ? SCHEMA_REASONS.get(message) ?? "invalid-schema" : "invalid-schema";
     }
@@ -89,7 +90,7 @@ export class Diagnostics {
   }
 
   private write(phase: unknown, elapsedMs: unknown, outcome: Outcome,
-    info?: { code: KnownCode | "UNKNOWN"; status?: number; reason?: Reason }): void {
+    info?: { code: KnownCode | "UNKNOWN"; status?: number; reason?: Reason; segmentShape?:string }): void {
     try {
       const fields = [
         new Date().toISOString(), "phase=" + safePhase(phase),
@@ -99,6 +100,7 @@ export class Diagnostics {
         fields.push("code=" + info.code);
         if (info.status !== undefined) fields.push("http_status=" + info.status);
         if (info.reason) fields.push("reason=" + info.reason);
+        if (info.segmentShape) fields.push("segment_shape=" + info.segmentShape);
       }
       this.sink.appendLine(fields.join(" "));
     } catch {

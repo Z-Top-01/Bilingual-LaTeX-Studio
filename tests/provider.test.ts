@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createProvider, ProviderError, validateRevisionResponse, removeSourceCommentsFromMirrorText, revisionModelInput, createProseModelInput, parseRetryAfter } from "../src/core/provider";
+import { createProvider, ProviderError, formatSegmentDiagnostic, validateRevisionResponse, removeSourceCommentsFromMirrorText, revisionModelInput, createProseModelInput, parseRetryAfter } from "../src/core/provider";
 import { extractLatexComments } from "../src/core/comment";
 import type { ProviderConfig, RevisionInput } from "../src/core/provider";
 import { TranslationCache, cacheKey } from "../src/core/cache";
@@ -853,5 +853,138 @@ test("no arbitrary article elision outside narrow leading definite article; vali
       return envelope({segments:d.gaps.map((g:{id:string;text:string})=>[g.id,"\u8bd1"+g.text])});
     });
     await checked.translate({text:nonElidable,blockId:"synthetic-no-elision"},signal(),{protocol:"compact"});
+  }
+});
+
+test("segment diagnostics reveal only shape and aggregate counts without relaxing parser",async()=>{
+  const text="The[[LOCK_a1]][[LOCK_a2]][[LOCK_a3]] renderer uses a library[[LOCK_a4]][[LOCK_a5]][[LOCK_a6]][[LOCK_a7]] with a compatible module[[LOCK_a8]] per run.";
+  const forbidden="PRIVATE_SYNTHETIC_ID";
+  let calls=0;
+  const provider=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init),g=d.gaps as Array<{id:string;text:string}>,first=g[0].id;
+    // First protocol returns a plausible object-map, not the required array.
+    if(calls===1)return envelope({segments:{[first]:"\u8bd1"+forbidden,[forbidden]:"private-value"}});
+    // Second protocol returns array of malformed entries with missing/doubled
+    // IDs, no letters, raw slash and reserved syntax. No content may escape.
+    return envelope({segments:[{id:first,translation:" "},{id:first,translation:"[[LOCK_a9]]"+forbidden+"\\command"},{id:forbidden,translation:17}]});
+  });
+  let first:ProviderError|undefined,second:ProviderError|undefined;
+  try{await provider.translate({text,blockId:forbidden},signal(),{protocol:'single'});}catch(e){assert.ok(e instanceof ProviderError);first=e;}
+  assert.equal(first?.translationFallback,'segments');
+  const d=first?.segmentDiagnostic;
+  assert.ok(d);assert.equal(d.protocol,'compact');assert.equal(d.stage,'shape');assert.equal(d.root,'object');assert.equal(d.collection,'object');assert.equal(d.expected,3);assert.equal(d.actual,2);assert.equal(d.unknownIds,1);assert.equal(d.missingIds,2);
+  assert.equal(calls,1);
+  try{await provider.translate({text,blockId:forbidden},signal(),{protocol:'segments'});}catch(e){assert.ok(e instanceof ProviderError);second=e;}
+  const d2=second?.segmentDiagnostic;
+  assert.ok(d2);assert.equal(d2.protocol,'sparse');assert.equal(d2.stage,'entry');assert.equal(d2.duplicateIds,1);assert.equal(d2.unknownIds,1);assert.equal(d2.missingIds,2);assert.equal(d2.blank,1);assert.equal(d2.noLetters,1);assert.equal(d2.reserved,1);assert.equal(d2.backslash,1);assert.equal(d2.valueNumber,1);assert.equal(d2.valueType,1);
+  assert.equal(calls,2);
+  for(const e of [first,second]){
+    assert.ok(e);const out=formatSegmentDiagnostic(e.segmentDiagnostic);assert.ok(out);
+    assert.doesNotMatch(out,/PRIVATE_SYNTHETIC|private-value|command|LOCK_a9|example\.invalid|test-model/);
+    assert.doesNotMatch(e.message,/PRIVATE_SYNTHETIC|private-value|command|LOCK_a9|example\.invalid|test-model/);
+  }
+});
+test("diagnostic categories distinguish root arrays, invalid value/ID types, and unchanged projected English echo",async()=>{
+  const text="The[[LOCK_a1]][[LOCK_a2]][[LOCK_a3]] renderer uses a library[[LOCK_a4]][[LOCK_a5]][[LOCK_a6]][[LOCK_a7]] with a compatible module[[LOCK_a8]] per run.";
+  for(const mode of ['root-array','types','echo'] as const){
+    const p=createProvider(realConfig,async(_url,init)=>{
+      const d=providerPayload(init),g=d.gaps as Array<{id:string;text:string}>;
+      if(mode==='root-array')return envelope(["Private shape data",17,true]);
+      if(mode==='types')return envelope({segments:[[12,{}],[g[1].id,null],[g[2].id,true]]});
+      return envelope({segments:g.map(x=>[x.id,x.text])});
+    });
+    await assert.rejects(p.translate({text,blockId:'synthetic'},signal(),{protocol:'compact'}),e=>{
+      assert.ok(e instanceof ProviderError);const d=e.segmentDiagnostic;assert.ok(d);
+      if(mode==='root-array'){assert.equal(d.root,'array');assert.equal(d.collection,'missing');assert.equal(d.actual,3);}
+      else if(mode==='types'){assert.equal(d.invalidIds,1);assert.equal(d.valueObject,1);assert.equal(d.valueNull,1);assert.equal(d.valueBoolean,1);assert.equal(d.valueType,3);}
+      else {assert.equal(d.stage,'result');assert.equal(d.resultEcho,1);}
+      assert.doesNotMatch(e.message,/Private shape data/);return true;
+    });
+  }
+  assert.equal(formatSegmentDiagnostic(undefined),undefined);
+  assert.equal(formatSegmentDiagnostic({protocol:"private-endpoint",stage:"entry",root:"object",collection:"array"}),undefined);
+});
+
+test("known input ordinal and punctuation/digit counts do not disclose IDs or loosen validation",async()=>{
+  const text="The[[LOCK_a1]][[LOCK_a2]][[LOCK_a3]] renderer uses a library[[LOCK_a4]][[LOCK_a5]][[LOCK_a6]][[LOCK_a7]] with a compatible module[[LOCK_a8]] per run.";
+  let calls=0;
+  const provider=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init),g=d.gaps as Array<{id:string;text:string}>;
+    return envelope({segments:[[g[2].id,"\u3002"],["PRIVATE_UNKNOWN_ID","987.6"],[g[0].id,"\u8bd1"]]});
+  });
+  await assert.rejects(provider.translate({text,blockId:"synthetic"},signal(),{protocol:'compact'}),e=>{
+    assert.ok(e instanceof ProviderError);const d=e.segmentDiagnostic;assert.ok(d);
+    assert.equal(d.firstNoLettersOrdinal,3);assert.equal(d.punctuationOnly,1);assert.equal(d.digitOnly,1);assert.equal(d.noLetters,2);
+    assert.equal(d.unknownIds,1);assert.equal(d.missingIds,1);
+    assert.doesNotMatch(e.message,/PRIVATE_UNKNOWN_ID|987\.6/);
+    assert.match(e.message,/firstNoLettersOrdinal=3,punctuationOnly=1,digitOnly=1/);
+    return true;
+  });
+  assert.equal(calls,1);
+});
+
+// Same structural failure, wholly synthetic prose and placeholders.
+test("isolated trailing on average. is translated locally; complete 7-sentence high-lock paragraph uses one request",async()=>{
+  const token=(n:number)=>"[[LOCK_a"+n+"]]";
+  const text="The"+token(1)+token(2)+token(3)+" renderer uses a library"+token(4)+token(5)+token(6)+token(7)+" with a compatible module. Another runner reads records"+token(8)+token(9)+token(10)+" and prepares output. Every record is validated. Local metadata controls formatting. A separate process schedules work. The final sample records the duration"+token(11)+token(12)+token(13)+" on average. ";
+  let calls=0;
+  const p=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init),gaps=d.gaps as Array<{id:string;text:string}>;
+    assert.equal(d.hostHandledAverage,true);
+    assert.equal(d.text.endsWith(token(13)+" . "),true);
+    assert.doesNotMatch(d.text,/on average\./i);
+    assert.equal(gaps.length,3);
+    assert.deepEqual(gaps.map(g=>g.id),["g0","g1","g2"]);
+    assert.ok(gaps.every(g=>!/^\s*(?:the|on average\.)\s*$/iu.test(g.text)));
+    return envelope({segments:gaps.map(g=>[g.id,"\u8bd1"+g.text]).reverse()});
+  });
+  const output=await p.translate({text,blockId:"synthetic-average"},signal(),{protocol:"single"});
+  assert.equal(calls,1);
+  assert.equal(output.endsWith(token(13)+" \uff08\u5e73\u5747\uff09\u3002 "),true);
+  assert.deepEqual(output.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g),text.match(/\[\[LOCK_[A-Za-z0-9_-]+\]\]/g));
+  assert.match(text,/on average\./);
+});
+test("average-tail handling still rejects English echo, substantive missing/duplicate/unknown IDs and punctuation-only gap",async()=>{
+  const text="The[[LOCK_a1]][[LOCK_a2]][[LOCK_a3]] renderer uses a library[[LOCK_a4]][[LOCK_a5]][[LOCK_a6]][[LOCK_a7]] with a compatible module[[LOCK_a8]] on average.";
+  for(const defect of ["echo","missing","duplicate","unknown","punct"] as const){
+    let calls=0;
+    const p=createProvider(realConfig,async(_url,init)=>{
+      calls++;const d=providerPayload(init),g=d.gaps as Array<{id:string;text:string}>;
+      assert.equal(g.length,2);assert.equal(d.hostHandledAverage,true);
+      const pairs=g.map(x=>[x.id,defect==="echo"?x.text:"\u8bd1"+x.text]);
+      if(defect==="missing")pairs.pop();
+      if(defect==="duplicate")pairs[1][0]=pairs[0][0];
+      if(defect==="unknown")pairs[0][0]="g999";
+      if(defect==="punct")pairs[0][1]="\u3002";
+      return envelope({segments:pairs});
+    });
+    await assert.rejects(p.translate({text,blockId:"synthetic-negative-average"},signal(),{protocol:"compact"}),e=>{
+      assert.ok(e instanceof ProviderError);assert.equal(e.code,"SCHEMA");
+      if(defect==="echo")assert.equal(e.segmentDiagnostic?.resultEcho,1);
+      return true;
+    });
+    assert.equal(calls,1);
+  }
+});
+test("average local tail is exact, not generic short text; valid sparse recovery stays bounded",async()=>{
+  const text="The[[LOCK_a1]][[LOCK_a2]][[LOCK_a3]] renderer uses a library[[LOCK_a4]][[LOCK_a5]][[LOCK_a6]][[LOCK_a7]] with a compatible module[[LOCK_a8]] on average.";
+  let calls=0;
+  const p=createProvider(realConfig,async(_url,init)=>{
+    calls++;const d=providerPayload(init),g=d.gaps as Array<{id:string;text:string}>;
+    assert.equal(d.hostHandledAverage,true);
+    if(calls===1)return envelope({segments:[]});
+    assert.deepEqual(g.map(x=>x.id),["g3","g7"]);
+    return envelope({segments:g.map(x=>({id:x.id,translation:"\u8bd1"+x.text}))});
+  });
+  const recovered=await p.translate({text,blockId:"synthetic-average-retry"},signal());
+  assert.equal(calls,2);assert.ok(recovered.endsWith("\uff08\u5e73\u5747\uff09\u3002"));
+  for(const tail of ["on median.","at most.","on average","on average. Additional prose."]){
+    const other=text.replace(/on average\.$/,tail);
+    const next=createProvider(realConfig,async(_url,init)=>{
+      const d=providerPayload(init);assert.equal(d.hostHandledAverage,undefined);
+      assert.equal(d.gaps[d.gaps.length-1].text.trim(),tail);
+      return envelope({segments:d.gaps.map((x:{id:string;text:string})=>[x.id,"\u8bd1"+x.text])});
+    });
+    await next.translate({text:other,blockId:"synthetic-other-tail"},signal(),{protocol:"compact"});
   }
 });
