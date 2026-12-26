@@ -34,13 +34,14 @@
   "scripts": {
     "build": "node scripts/build.cjs",
     "check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts && node --test tests/marketplace-build.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
-    "package": "vsce package --no-dependencies --allow-missing-repository --githubBranch main --out releases/bilingual-latex-studio-0.2.3.vsix",
+    "test": "node --import tsx --test tests/*.test.ts && node --test tests/marketplace-build.test.cjs tests/release-sync.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
+    "package": "node scripts/package-release.cjs",
     "test:integration": "node scripts/test-integration.cjs",
     "pretest": "npm run build",
     "vscode:prepublish": "npm run build",
     "build:test": "node scripts/build.cjs --test-build",
-    "package:test": "node scripts/package-test.cjs"
+    "package:test": "node scripts/package-test.cjs",
+    "release:sync": "node scripts/package-release.cjs --sync-only"
   },
   "contributes": {
     "commands": [

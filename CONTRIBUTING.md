@@ -52,3 +52,19 @@ To include the opt-in installed-browser PDF smoke test in the core suite, set ST
 ## Public documentation screenshots
 
 After installing dependencies and Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures (editor, visuals, API settings, side-by-side research workspace and stacked research tools). The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.
+
+## Formal release packaging and local synchronization
+
+Bump the version in both package manifests and the lockfile before building a new release. Run `npm run check`, the appropriate regression tests, then `npm run package`. The formal packaging script derives the exact stable release filename from the manifest, validates the production identity and contents, and records its SHA-256. It refuses to replace an existing version and does not publish to any service. The distinct `npm run package:test` workflow never syncs test packages.
+
+For a machine with a dedicated upload/staging folder, create a **local, untracked** `release-sync.local.json` in the project root. Use your own absolute destination directory (which must already exist):
+
+```json
+{
+  "destination": "C:/path/to/marketplace/releases"
+}
+```
+
+The formal packaging command automatically copies the validated release to that directory, preserving the exact filename, checking its SHA-256, and refusing to overwrite any different existing file. With no local config, packaging stays in the project release directory. The local config is excluded from both Git and VSIX packages. Do not route LOCAL or TEST-ONLY packages to an upload folder.
+
+For an already audited formal release, run `npm run release:sync -- --sha256 <audited-sha256>` (or use the receipt recorded by the packaging script). This synchronizes without rebuilding, changing the version, uploading, or touching any existing file of different content. Select only the stable, verified VSIX in the Marketplace uploader; refresh its file dialog if it was already open.

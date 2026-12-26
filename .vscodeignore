@@ -46,3 +46,7 @@ legacy/**
 
 # Editable marketing vectors belong in the repository, not the Marketplace package.
 public-assets/*.svg
+
+# Explicit machine-local release routing; never ship paths in a VSIX.
+release-sync.local.json
+**/*.local.json
