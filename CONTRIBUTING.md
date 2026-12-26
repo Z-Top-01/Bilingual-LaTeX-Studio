@@ -45,3 +45,7 @@ $env:BLS_JOURNAL_ONLY = '1'
 $env:BLS_OFFICIAL_ELSARTICLE_TEMPLATE = 'C:\path\to\elsarticle-template-num.tex' # optional
 npm run test:integration
 ```
+
+## Public documentation screenshots
+
+After importing the pinned baseline and installing Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures. The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="title desc">
+<title id="title">Bilingual LaTeX Studio — 双语科研写作工作台</title><desc id="desc">English LaTeX source, local protected symbols, and an editable Chinese mirror</desc>
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f9fbff"/><stop offset="1" stop-color="#eaf2ff"/></linearGradient>
+ <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#223b63" flood-opacity=".12"/></filter>
+</defs>
+<rect width="1200" height="320" rx="20" fill="url(#bg)"/>
+<rect x="34" y="40" width="6" height="235" rx="3" fill="#315e9c"/>
+<g font-family="Inter, Segoe UI, Noto Sans CJK SC, Microsoft YaHei, Arial, sans-serif" fill="#193351">
+ <text x="65" y="75" font-size="15" font-weight="700" letter-spacing="2.4" fill="#456b9c">VS CODE · ACADEMIC WRITING</text>
+ <text x="65" y="135" font-size="44" font-weight="750">Bilingual LaTeX Studio</text>
+ <text x="65" y="179" font-size="24" font-weight="600">双语科研写作工作台</text>
+ <text x="65" y="218" font-size="17" fill="#4e647b">English source · Chinese mirror · Safe edits</text>
+ <g transform="translate(65 242)" font-size="14" font-weight="600">
+  <rect width="128" height="30" rx="5" fill="#dce9fa"/><text x="14" y="20" fill="#284f83">LOCAL MEMORY</text>
+  <rect x="139" width="132" height="30" rx="5" fill="#dce9fa"/><text x="151" y="20" fill="#284f83">MATH &amp; TABLES</text>
+  <rect x="282" width="110" height="30" rx="5" fill="#dce9fa"/><text x="295" y="20" fill="#284f83">SAFE PATCH</text>
+ </g>
+</g>
+<g filter="url(#shadow)">
+ <rect x="638" y="45" width="241" height="230" rx="10" fill="#ffffff" stroke="#c9d7e7"/>
+ <rect x="894" y="45" width="270" height="230" rx="10" fill="#ffffff" stroke="#c9d7e7"/>
+</g>
+<g font-family="Inter, Segoe UI, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+ <rect x="638" y="45" width="241" height="34" rx="9" fill="#263c58"/><rect x="638" y="68" width="241" height="11" fill="#263c58"/>
+ <text x="655" y="67" font-size="13" fill="#fff" font-weight="600">main.tex</text><circle cx="861" cy="62" r="4" fill="#8cc5a9"/>
+ <rect x="894" y="45" width="270" height="34" rx="9" fill="#263c58"/><rect x="894" y="68" width="270" height="11" fill="#263c58"/>
+ <text x="911" y="67" font-size="13" fill="#fff" font-weight="600">中文镜像 · Chinese mirror</text>
+ <text x="655" y="108" font-size="15" fill="#315e9c" font-family="Consolas, monospace">\section{Evaluation}</text>
+ <text x="655" y="139" font-size="13" fill="#46566c">The sample method uses</text>
+ <text x="655" y="163" font-size="13" fill="#46566c">a local workspace of</text>
+ <rect x="655" y="177" width="101" height="27" rx="5" fill="#e7f1fe"/><text x="667" y="195" font-family="Cambria Math, serif" font-size="15" fill="#315e9c">64 MiB</text>
+ <text x="655" y="228" font-size="13" fill="#46566c">and preserves the result.</text>
+ <text x="911" y="108" font-size="17" fill="#263c58" font-weight="650">实验评估</text>
+ <text x="911" y="139" font-size="15" fill="#46566c">示例方法使用</text>
+ <rect x="911" y="156" width="87" height="29" rx="5" fill="#e7f1fe" stroke="#8aafd9"/><text x="925" y="176" font-family="Cambria Math, serif" font-size="16" fill="#315e9c">64 MiB</text>
+ <text x="1008" y="176" font-size="15" fill="#46566c">本地工作区，</text>
+ <text x="911" y="209" font-size="15" fill="#46566c">并保持结果不变。</text>
+ <rect x="911" y="229" width="100" height="26" rx="5" fill="#315e9c"/><text x="928" y="247" font-size="12" font-weight="600" fill="#fff">确认修改</text>
+ <path d="M875 125 H898" stroke="#315e9c" stroke-width="2.5" stroke-linecap="round"/><path d="M890 120 L898 125 L890 130" fill="none" stroke="#315e9c" stroke-width="2.5"/>
+ <path d="M898 199 H875" stroke="#487c67" stroke-width="2.5" stroke-linecap="round"/><path d="M883 194 L875 199 L883 204" fill="none" stroke="#487c67" stroke-width="2.5"/>
+</g>
+</svg>

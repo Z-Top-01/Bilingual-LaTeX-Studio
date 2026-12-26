@@ -34,7 +34,7 @@
     "build": "node scripts/build.cjs",
     "check": "tsc --noEmit",
     "test": "node --import tsx --test tests/*.test.ts && node --test tests/legacy-baseline.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
-    "package": "vsce package --no-dependencies --allow-missing-repository --out releases/bilingual-latex-studio-0.1.14.vsix",
+    "package": "vsce package --no-dependencies --allow-missing-repository --githubBranch main --out releases/bilingual-latex-studio-0.1.14.vsix",
     "test:integration": "node scripts/test-integration.cjs",
     "build:legacy": "node scripts/recover-legacy-build.cjs",
     "pretest": "npm run build",
@@ -186,5 +186,21 @@
     "typescript": "^5.9.0",
     "playwright": "1.62.1",
     "yauzl": "3.4.0"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Z-Top-01/Bilingual-LaTeX-Studio.git"
+  },
+  "homepage": "https://github.com/Z-Top-01/Bilingual-LaTeX-Studio#readme",
+  "bugs": {
+    "url": "https://github.com/Z-Top-01/Bilingual-LaTeX-Studio/issues"
+  },
+  "keywords": [
+    "latex",
+    "bilingual",
+    "academic-writing",
+    "chinese",
+    "translation",
+    "vscode"
+  ]
 }
