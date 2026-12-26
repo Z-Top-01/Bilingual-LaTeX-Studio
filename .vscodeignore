@@ -17,3 +17,24 @@ legacy/integration/**
 dist/*.map
 
 /*.tex
+
+bilingual-demo.tex
+private/**
+private-tests/**
+manuscripts/**
+papers/**
+reports/**
+artifacts/**
+scratch/**
+.env
+.env.*
+**/.env
+**/.env.*
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/studio-state-v1.json
+**/translation-memory-v2/**
+**/workspaceStorage/**
+**/globalStorage/**
