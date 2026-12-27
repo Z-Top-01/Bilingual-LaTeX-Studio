@@ -1,8 +1,29 @@
-<p align="center"><img src="public-assets/banner.png" alt="Bilingual LaTeX Studio" width="100%" /></p>
+<p align="center"><img src="public-assets/banner.png" alt="Bilingual LaTeX Studio" width="82%" /></p>
 
 # Bilingual LaTeX Studio
 
-[简体中文](README.md) · [Changelog](CHANGELOG.md) · [Migration](MIGRATION.md) · [Privacy](PRIVACY.md)
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio"><img alt="Install in VS Code from the Marketplace" src="https://img.shields.io/badge/INSTALL_IN-VS_CODE_MARKETPLACE-007ACC?style=for-the-badge&logo=visualstudiocode&logoColor=white" /></a>
+</p>
+<p align="center"><strong>Install directly in VS Code — no source download, Node.js, Git or build needed.</strong></p>
+
+<a name="install"></a>
+## 📥 Install directly in VS Code (recommended)
+
+**Do not clone the repository just to use the extension.** Install it for free from the official [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio); your separately configured model provider may charge for requests.
+
+<p align="center"><a href="https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio"><img src="public-assets/marketplace-install.png" alt="Actual VS Code Extensions view: find Bilingual LaTeX Studio by publisher Z-Top-01 and click Install" width="96%" /></a></p>
+<p align="center"><sub>Actual VS Code Marketplace view: Extensions icon → search → Install on the right. Click the image to open the official installation page.</sub></p>
+
+1. Open VS Code and click the **Extensions** icon in the left Activity Bar, or press **Ctrl+Shift+X** (**Cmd+Shift+X** on macOS).
+2. Search for **Bilingual LaTeX Studio** (or paste the exact query `@id:Z-Top-01.bilingual-latex-studio`). Verify publisher **[Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01)** and extension ID <code>Z-Top-01.bilingual-latex-studio</code>.
+3. Click the blue **Install** button in the extension details view.
+
+> **Versions:** At this documentation update, both the published Marketplace extension and GitHub source are v0.4.3. Releases may differ; the official Marketplace page is authoritative. The source build is only for [developers](#development).
+
+<p align="center"><img alt="GitHub source version 0.4.3" src="https://img.shields.io/badge/GitHub_source-v0.4.3-315e9c?style=flat-square" /> <a href="https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio"><img alt="Install from Marketplace" src="https://img.shields.io/badge/Marketplace-install-007ACC?style=flat-square" /></a></p>
+
+[简体中文](README.md) · [Install in VS Code](#install) · [Changelog](CHANGELOG.md) · [Migration](MIGRATION.md) · [Privacy](PRIVACY.md)
 
 **A bilingual Chinese–English academic LaTeX workspace in VS Code (v0.4.3).** Start from either Chinese or English TeX, choose the translation direction, and read, revise and inspect your manuscript without creating a disconnected second source. The original TeX remains authoritative; explicit, validated patches are reviewed before writeback.
 
@@ -70,24 +91,13 @@ Open a multi-file project from its main document to use verified main-preamble a
 
 <p align="center"><img src="public-assets/workflow.png" alt="Safe local validation and only missing translations are requested" width="98%" /></p>
 
-## Install or build
+## Get started after installation
 
-Find **[Bilingual LaTeX Studio](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio)** in the VS Code Extensions view. Verify publisher [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) and extension ID `Z-Top-01.bilingual-latex-studio`. The extension is free; your configured model provider may charge separately. Marketplace and GitHub source versions are updated separately; build the v0.4.3 source from this repository using the steps below. When switching from a local build, first export memory and disable the old extension; see [Migration](MIGRATION.md). Do not enable both IDs together.
+For everyday use, follow the [Marketplace installation instructions](#install). No Git, Node.js or npm is needed. The manifest requires desktop VS Code 1.90 or newer; Windows is the main tested platform.
 
-Requirements: Node.js 22.13+ and npm, desktop VS Code (manifest minimum 1.90; Windows is the main tested platform). Poppler is optional for local PDF-image previews; Edge/Chrome/Chromium is needed for local PDF export.
+When switching from a local build, first export memory and disable the old extension; see [Migration](MIGRATION.md). Do not enable both IDs together.
 
-<pre><code>git clone https://github.com/Z-Top-01/Bilingual-LaTeX-Studio.git
-cd Bilingual-LaTeX-Studio
-npm ci</code></pre>
-
-<pre><code>npm run check
-npm run build
-npm run package
-code --install-extension releases/bilingual-latex-studio-0.4.3.vsix</code></pre>
-
-The independent build uses pinned official MathJax resources, not the PaperMirror VSIX import. See [Third-party notices](THIRD_PARTY_NOTICES.md).
-
-Open [the synthetic demo](examples/bilingual-demo.tex) in VS Code and click the native **A/中** toolbar button. Mock mode is an offline capability demonstration, not real translation. Right-click the mirror tab and choose **Move into New Window** for a separate reading window.
+Open your own `.tex` file (or download [the standalone synthetic demo](examples/bilingual-demo.tex)) and click the native **A/中** toolbar button. Mock mode is an offline capability demonstration, not real translation. Right-click the mirror tab and choose **Move into New Window** for a separate reading window.
 
 ## Configure a translation provider
 
@@ -119,6 +129,29 @@ Review and explicitly accept the data and cost notice before sending real transl
 This is a conservative editor, not a general TeX compiler or a scientific fact checker. Unsupported macros, accessibility wrappers, dynamic TikZ and ambiguous protected structures remain read-only or reveal exact source. Three-way merging is limited to verified non-overlapping prose; revision restoration requires the exact post-edit document state. Statistical diagnostics are risk hints, not correctness proofs. Formula indexing is textual, not algebraic reasoning. Exports retain escaped source for complex formulas and may omit unsupported graphics; no arbitrary TeX executes. Cross-platform, provider-specific, physical dual-monitor/IME behavior and the native history-confirmation dialog are not exhaustively tested.
 
 ## Development
+
+**Only for developers who want to modify or build the source.** Ordinary Marketplace users do not need these steps.
+
+Requirements: Node.js 22.13+ and npm. Poppler is optional for local PDF-image previews; Edge/Chrome/Chromium is needed for local PDF export.
+
+```bash
+git clone https://github.com/Z-Top-01/Bilingual-LaTeX-Studio.git
+cd Bilingual-LaTeX-Studio
+npm ci
+npm run check
+npm run build
+npm run package
+```
+
+Install the locally built VSIX via **Extensions: Install from VSIX...** or:
+
+```bash
+code --install-extension releases/bilingual-latex-studio-0.4.3.vsix
+```
+
+The independent build uses pinned official MathJax resources, not the PaperMirror VSIX import. See [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+Local tests:
 
 <pre><code>npm run check
 npx playwright install chromium

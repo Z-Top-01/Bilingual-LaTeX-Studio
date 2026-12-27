@@ -1,6 +1,25 @@
 <p align="center">
-  <img src="public-assets/banner.png" alt="Bilingual LaTeX Studio — 双语科研写作工作台" width="100%" />
+  <img src="public-assets/banner.png" alt="Bilingual LaTeX Studio — 双语科研写作工作台" width="82%" />
 </p>
+
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio"><img alt="Install in VS Code from the Marketplace" src="https://img.shields.io/badge/INSTALL_IN-VS_CODE_MARKETPLACE-007ACC?style=for-the-badge&logo=visualstudiocode&logoColor=white" /></a>
+</p>
+<p align="center"><strong>普通用户：直接在 VS Code 插件市场安装，无需下载源码、无需 Node.js、无需编译。</strong></p>
+
+<a name="install"></a>
+## 📥 在 VS Code 中直接安装（推荐）
+
+**不用克隆这个仓库！** 扩展免费，可通过官方 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio) 安装；自行配置的第三方翻译服务可能另行收费。
+
+<p align="center"><a href="https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio"><img src="public-assets/marketplace-install.png" alt="VS Code 实际扩展侧栏：搜索 Bilingual LaTeX Studio，确认发布者 Z-Top-01，点击 Install" width="96%" /></a></p>
+<p align="center"><sub>真实 VS Code 扩展市场：左侧扩展图标 → 搜索插件 → 点击右侧 Install。点击图片也可打开官方安装页。</sub></p>
+
+1. 打开 VS Code，点击左侧活动栏的 **扩展（Extensions）** 图标，或按 **Ctrl+Shift+X**（macOS：**Cmd+Shift+X**）。
+2. 搜索 **Bilingual LaTeX Studio**（也可粘贴精确查询 `@id:Z-Top-01.bilingual-latex-studio`），核对发布者 **[Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01)**、扩展 ID <code>Z-Top-01.bilingual-latex-studio</code>。
+3. 点击插件详情页的蓝色 **Install（安装）**，完成后即可使用。
+
+> **版本说明：** 本次文档更新时市场公开版与 GitHub 源码均为 v0.4.3。两者独立更新，市场最新版本以官方安装页为准。仅想使用插件的读者直接安装市场版即可；源码开发请跳至[开发与贡献](#-开发与贡献)。
 
 <p align="center">
   <strong>为科研论文作者设计的 VS Code 中英双语写作工作台</strong><br />
@@ -8,14 +27,15 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.4.3" src="https://img.shields.io/badge/version-0.4.3-315e9c?style=flat-square" />
+  <img alt="GitHub source version 0.4.3" src="https://img.shields.io/badge/GitHub_source-v0.4.3-315e9c?style=flat-square" />
+  <a href="https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio"><img alt="Install from Marketplace" src="https://img.shields.io/badge/Marketplace-install-007ACC?style=flat-square" /></a>
   <img alt="VS Code Extension" src="https://img.shields.io/badge/VS%20Code-extension-007ACC?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-source-3178C6?style=flat-square" />
   <img alt="MIT source license" src="https://img.shields.io/badge/Studio%20source-MIT-438263?style=flat-square" />
 </p>
 
 <p align="center">
-  <a href="README.en.md">English</a> · <a href="#-快速开始">快速开始</a> · <a href="#-双语编辑">双语编辑</a> · <a href="#-翻译服务配置">API 配置</a> · <a href="#-永久翻译记忆与并发">缓存与并发</a> · <a href="#-支持范围与限制">支持范围</a> · <a href="#-开发与贡献">开发与贡献</a> · <a href="PRIVACY.md">隐私</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="MIGRATION.md">本地版迁移</a>
+  <a href="README.en.md">English</a> · <a href="#install">直接安装</a> · <a href="#-快速开始">安装后使用</a> · <a href="#-双语编辑">双语编辑</a> · <a href="#-翻译服务配置">API 配置</a> · <a href="#-永久翻译记忆与并发">缓存与并发</a> · <a href="#-支持范围与限制">支持范围</a> · <a href="#-开发与贡献">开发与贡献</a> · <a href="PRIVACY.md">隐私</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="MIGRATION.md">本地版迁移</a>
 </p>
 
 ---
@@ -102,47 +122,11 @@
 
 ## 🚀 快速开始
 
-在 VS Code 扩展视图搜索 **[Bilingual LaTeX Studio](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio)**，核对发布者 [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) 和扩展完整 ID `Z-Top-01.bilingual-latex-studio` 后安装。扩展本身免费，配置的第三方模型服务可能另行收费。插件市场版本与 GitHub 源码版本分别更新；本仓库的 v0.4.3 可按下文从源码构建。
+如果尚未安装，请先按照上面的[插件市场直接安装步骤](#install)操作。普通用户无需安装 Git、Node.js 或 npm；扩展声明要求 VS Code 1.90.0 或更高版本（主要在 Windows 桌面验收）。
 
 如果已安装旧 `local-research.bilingual-latex-studio`，请先按 [迁移指南](MIGRATION.md) 导出翻译记忆、保留稿件及未完成草稿并禁用旧版，再切换到公开版。不同 ID 的密钥及本地状态独立，不要同时启用两版。
 
-### 1. 准备环境
-
-- VS Code：扩展声明要求 `1.90.0` 或更高版本；主要桌面验收使用 Windows VS Code。
-- Node.js：**22.13 或更高版本**（Node.js 24 已验证），以及 npm。
-- 可选：Poppler（PDF 插图预览），TeX Live（本地编译与可选测试），本机 Edge / Chrome / Chromium（双语 PDF 导出）。
-
-### 2. 从源码构建（可选）
-
-```bash
-git clone https://github.com/Z-Top-01/Bilingual-LaTeX-Studio.git
-cd Bilingual-LaTeX-Studio
-npm ci
-```
-
-`npm ci` 按锁文件安装依赖。构建独立封装所需的官方 MathJax 数学资源，无需 PaperMirror VSIX 导入。
-
-### 3. 构建并安装
-
-```bash
-npm run check
-npm run build
-npm run package
-```
-
-在 VS Code 命令面板执行 **Extensions: Install from VSIX...**，选择本地生成的：
-
-```text
-releases/bilingual-latex-studio-0.4.3.vsix
-```
-
-也可在终端执行：
-
-```bash
-code --install-extension releases/bilingual-latex-studio-0.4.3.vsix
-```
-
-打开 `examples/bilingual-demo.tex` 或 `examples/visual-demo/visual-demo.tex`，点击编辑器右上角 **A/中**。默认 Mock 模式无需网络或 API Key，可先验证界面和安全编辑流程。Mock 输出是演示译文，不是真实模型翻译。
+打开自己的 `.tex` 文件（也可以单独下载 [合成示例 bilingual-demo.tex](examples/bilingual-demo.tex)），点击编辑器右上角 **A/中**。默认 Mock 模式无需网络或 API Key，可先验证界面和安全编辑流程；Mock 输出是演示译文，不是真实模型翻译。真实翻译请参阅[翻译服务配置](#-翻译服务配置)。
 
 **双屏使用：** 中文镜像 Tab 右键选择 `Move into New Window`，或使用插件命令「将中文镜像移至独立窗口」，然后将独立窗口移动到另一台显示器。
 
@@ -256,8 +240,29 @@ code --install-extension releases/bilingual-latex-studio-0.4.3.vsix
 
 ## 🛠️ 开发与贡献
 
+**仅供想修改源码或开发插件的读者。** 日常安装无需执行以下命令。
+
+- Node.js **22.13 或更高版本**（Node.js 24 已验证）及 npm。
+- 可选：Poppler（PDF 插图预览）、TeX Live（本地编译与可选测试）、Edge / Chrome / Chromium（双语 PDF 导出）。
+
 ```bash
+git clone https://github.com/Z-Top-01/Bilingual-LaTeX-Studio.git
+cd Bilingual-LaTeX-Studio
 npm ci
+npm run check
+npm run build
+npm run package
+```
+
+构建使用锁文件与独立官方 MathJax 资源，无需导入 PaperMirror VSIX。开发者可在 VS Code 命令面板选择 **Extensions: Install from VSIX...**，或执行以下命令安装自建版本：
+
+```bash
+code --install-extension releases/bilingual-latex-studio-0.4.3.vsix
+```
+
+本地测试：
+
+```bash
 npm run check
 npx playwright install chromium
 npm test

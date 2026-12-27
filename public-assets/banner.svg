@@ -49,7 +49,7 @@
   </g>
 </svg>
  <text x="178" y="79" font-size="18" font-weight="700" letter-spacing="2.2" fill="#346184">RESEARCH WRITING · VS CODE</text>
- <rect x="178" y="92" width="107" height="34" rx="17" fill="#e0f2ec"/><text x="231.5" y="115" text-anchor="middle" font-size="19" font-weight="700" fill="#00796f">v0.2.2</text>
+ <rect x="178" y="92" width="254" height="34" rx="17" fill="#e0f2ec"/><text x="305" y="115" text-anchor="middle" font-size="16" font-weight="700" letter-spacing=".35" fill="#00796f">VS CODE MARKETPLACE</text>
  <text x="53" y="192" font-size="61" font-weight="750" letter-spacing="-1.3">Bilingual LaTeX</text>
  <text x="53" y="259" font-size="61" font-weight="750" letter-spacing="-1.3">Studio</text>
  <text x="53" y="315" font-size="34" font-weight="650">双语 LaTeX 科研写作工作台</text>
