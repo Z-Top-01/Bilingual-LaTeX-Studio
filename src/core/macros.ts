@@ -81,7 +81,7 @@ function groupEnd(t:string,start:number):number|undefined{
  }
  return undefined;
 }
-function topLevel(t:string,index:number):boolean{
+export function topLevel(t:string,index:number):boolean{
  let depth=0;
  for(let i=0;i<index;){
   if(t[i]==="\\"){const c=/^\\(?:[A-Za-z@]+|.)/u.exec(t.slice(i));i+=c?.[0].length??1;continue;}

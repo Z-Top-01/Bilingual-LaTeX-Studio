@@ -210,6 +210,10 @@ function locatedTargets(block:SourceBlock):Located[]{
   if(block.kind==="math"){const f=locateRaw(block.source,block.start,"display",block.displayMacros);return f?[f]:[];}
   return block.atoms.flatMap(a=>{if(a.kind!=="math")return [];const f=locateRaw(a.text,a.start,a.id,block.displayMacros);return f?[f]:[];});
 }
+/** Bind the inner editable range as well as the surrounding atom. */
+export function formulaRanges(block:SourceBlock){
+  return locatedTargets(block).map(f=>[f.id,f.form,f.start-block.start,f.end-block.start,f.tex]);
+}
 const targetCache=new WeakMap<SourceBlock,{source:string;rawHash:string;atoms:ProtectedAtom[];targets:FormulaTarget[]}>();
 export function formulaTargets(block:SourceBlock):FormulaTarget[]{
   if(!block||typeof block.source!=="string"||!Array.isArray(block.atoms))return [];

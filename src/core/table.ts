@@ -387,6 +387,11 @@ function locate(block:SourceBlock):LocatedTable[]{
   }catch(e){return {id,environment:f.env.name,caption,style:"plain",columns:[],rows:[],reason:e instanceof Error?e.message:"不支持的表格结构",start,end};}
  });
 }
+/** Cell IDs alone can be reused after a parser change. Keep offsets host-side. */
+export function editableCellRanges(block:SourceBlock){
+ return locate(block).flatMap(t=>t.rows.flatMap(r=>r.cells.filter(c=>c.editable)
+  .map(c=>[t.id,c.id,c.start-block.start,c.end-block.start,c.tex])));
+}
 const views=new WeakMap<SourceBlock,{source:string;hash:string;data:TableView[]}>();
 function publicView(x:LocatedTable):TableView{
  const {start:_s,end:_e,rows,...base}=x;

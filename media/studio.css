@@ -345,3 +345,12 @@ body[data-large-document="true"] .mirror-block:focus-within {content-visibility:
 .research-rich-edit{padding:8px;border:1px solid var(--line);border-top:2px solid var(--active);display:flex;flex-direction:column;gap:6px}.research-rich-edit textarea{font-family:var(--vscode-editor-font-family,Consolas,monospace);font-size:12px}
 
 .retained-rich{margin:7px 0;border-left:2px solid var(--warning);padding:5px 8px;color:var(--ink);font-size:12px}.retained-rich summary{color:var(--warning);cursor:pointer}.retained-rich-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;font:12px/1.5 var(--vscode-editor-font-family,Consolas,monospace)}
+
+/* A single notice for a contiguous run of recovered, read-only paragraphs. */
+.mirror-block[data-recovery="true"]:not([hidden]):not([data-outline-collapsed="true"]) + .mirror-block[data-recovery="true"] .fallback-label { display: none; }
+.mirror-block[data-recovery="true"] .fallback-source { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Integrity conflicts are not ordinary hover-only reading controls. */
+.mirror-block[data-integrity-conflict="true"] .block-meta { visibility:visible; }
+.mirror-block[data-integrity-conflict="true"] .block-tools { visibility:visible; opacity:1; pointer-events:auto; }
+.mirror-block[data-integrity-conflict="true"] .block-reason { color:var(--warning); overflow-wrap:anywhere; }

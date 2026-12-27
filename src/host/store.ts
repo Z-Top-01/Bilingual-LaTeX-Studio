@@ -6,7 +6,8 @@ import type { InlineEdit } from '../core/inlineEdit';
 import type { ResearchAnnotation,ResearchRevision } from './researchState';
 
 export interface StoredDraft {
-  atomEdits?:InlineEdit[];explicitRichSource?:string;preparedResearch?:{id:string;summary:string;baseHash:string;documentHash:string;start:number;end:number;changes:import('../core/safety').RevisionChange[]};
+  mapHash?:string; targetHash?:string;
+  atomEdits?:InlineEdit[];explicitRichSource?:string;preparedResearch?:{binding?:string;id:string;summary:string;baseHash:string;documentHash:string;start:number;end:number;changes:import('../core/safety').RevisionChange[]};
   uri:string; id:string; kind:string; source:string; sourceStart:number; sourceEnd:number;
   baseHash:string; baseDocumentHash?:string; baseChinese:string; text:string; revision:number; savedAt:number; operationType?:'revise'|'insert'|'delete'|'formula'|'table'; formulaId?:string; tableId?:string; cellId?:string;
 }
@@ -14,10 +15,11 @@ export interface StoredOperation {
   id:string; uri:string; blockId:string; baseHash:string; revision:number;
   beforeHash:string; afterHash:string; status:'pending'|'applied'|'failed'; savedAt:number;
 }
+export interface CommittedTranslation {uri:string;hash:string;start:number;end:number;documentHash:string;chinese:string;at:number;mapHash?:string;markerHash?:string}
 export interface StoreData {
   version:1; drafts:StoredDraft[]; operations:StoredOperation[];
   annotations:ResearchAnnotation[]; researchRevisions:ResearchRevision[]; projectGlossaries:Record<string,Record<string,string>>;
-  translations:unknown; committed:Array<{uri:string,hash:string,start:number,end:number,documentHash:string,chinese:string,at:number}>; history:Array<{at:number,uri:string,blockId:string,operationId:string,summary:string,status:string}>;
+  translations:unknown; committed:CommittedTranslation[]; history:Array<{at:number,uri:string,blockId:string,operationId:string,summary:string,status:string}>;
 }
 const empty = ():StoreData=>({version:1,drafts:[],operations:[],translations:[],committed:[],history:[],annotations:[],researchRevisions:[],projectGlossaries:{}});
 export class LocalStore {

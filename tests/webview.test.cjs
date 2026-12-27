@@ -1101,3 +1101,97 @@ test('browser: research workspace bilingual reading, outline/search/viewport, sa
   assert.deepEqual(outside,[]);
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('browser: damaged source remains visible, escaped and read-only until reparsed',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+  const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+  try{
+    const page=await browser.newPage();
+    await boot(page);
+    const recover=(id,source)=>block({id,source,chinese:source,atoms:[],editable:false,status:'readonly',kind:'recovery',reason:'第 7 行附近：数学定界符未闭合。仅本地只读。'});
+    await page.addStyleTag({path:path.join(root,'media','studio.css')});
+    const broken=recover('first','Cost $x <img src=x>');
+    await send(page,snap(broken,1,{blocks:[broken,recover('tail','Tailword remains.')]}));
+    assert.equal(await page.locator('.zh-text:visible').count(),2);
+    assert.match(await page.locator('.zh-text').first().textContent(),/第 7 行/);
+    assert.match(await page.locator('.zh-text').last().textContent(),/Tailword/);
+    assert.equal(await page.locator('.zh-text .fallback-label:visible').count(),1);
+    await send(page,snap(broken,2,{blocks:[recover('blank',''),broken,recover('tail','Tailword remains.')]}));
+    assert.equal(await page.locator('.zh-text .fallback-label:visible').count(),1);
+    assert.match(await page.locator('.zh-text .fallback-label:visible').textContent(),/第 7 行/);
+    assert.equal(await page.locator('#blocks img').count(),0);
+    assert.equal(await page.locator('#blocks [contenteditable=true]').count(),0);
+    await send(page,snap(block(),3));
+    assert.equal(await page.locator('[data-recovery=true]').count(),0);
+  }finally{await browser.close();}
+});
+
+test('browser: old draft is copyable without attaching it to a new formula or offering retry',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+  const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+  try{
+    const page=await browser.newPage();
+    await boot(page);
+    await send(page,snap(block({status:'conflict',unverifiedDraft:true,editable:false,draftKind:'formula',
+      draft:'y+1',reason:'草稿缺少可验证的目标',retainedChanges:['same → changed']})));
+    assert.equal(await page.locator('.retained-rich:visible').count(),1);
+    await page.locator('.retained-rich summary').click();
+    assert.equal(await page.locator('.retained-rich-text').textContent(),'y+1\nsame → changed');
+    assert.equal(await page.getByRole('button',{name:'重试公式校验'}).count(),0);
+    assert.equal(await page.locator('.zh-text').textContent().then(x=>x.includes('y+1')),false);
+      assert.equal(await page.locator('.formula-panel').isVisible(),false);
+      assert.equal(await page.locator('.table-panel').isVisible(),false);
+    assert.equal((await getSent(page,'formulaEdit')).length,0);
+  }finally{await browser.close();}
+});
+test('browser: historical lock mismatch shows current source only, preserves old copy and permits only explicit single historical retranslation',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:900,height:950}});await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});
+  await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const source='\nA \\href{https://example.invalid}{\\emph{word}} followed by $x$ then $y$ then $k$.\n';
+  const atomData=[['whitespace','\n'],['whitespace',' '],['structure','\\href{https://example.invalid}{'],['structure','\\emph{'],['structure','}'],['structure','}'],['whitespace',' '],['whitespace',' '],['math','$x$'],['whitespace',' '],['whitespace',' '],['math','$y$'],['whitespace',' '],['whitespace',' '],['math','$k$'],['whitespace','\n']];
+  const atoms=atomData.map(([kind,text],i)=>({id:'a'+(i+1),kind,text}));
+  const formulas=[{id:'a9',tex:'x',display:false,editable:true},{id:'a12',tex:'y',display:false,editable:true},{id:'a15',tex:'k',display:false,editable:true}];
+  const prior='[[LOCK_a1]]甲[[LOCK_a2]][[LOCK_a3]][[LOCK_a4]]随后[[LOCK_a5]][[LOCK_a6]][[LOCK_a7]]再[[LOCK_a8]][[LOCK_a9]][[LOCK_a10]]再[[LOCK_a11]][[LOCK_a12]]。[[LOCK_a13]]<img src=x onerror=1>';
+  const matching='[[LOCK_a1]]甲[[LOCK_a2]][[LOCK_a3]][[LOCK_a4]]词语[[LOCK_a5]][[LOCK_a6]][[LOCK_a7]]随后[[LOCK_a8]][[LOCK_a9]][[LOCK_a10]]再[[LOCK_a11]][[LOCK_a12]][[LOCK_a13]]再[[LOCK_a14]][[LOCK_a15]]。[[LOCK_a16]]';
+  const b=block({id:'historical',source,displaySource:source,chinese:prior,atoms,formulas,baseHash:'same',currentHash:'same',status:'synced',translationReady:true,editable:true,canInsert:true,canDelete:true});
+  const rootPanel=page.locator('[data-block-id="historical"]');
+  await send(page,snap(b,1));
+  await page.waitForFunction(()=>document.querySelectorAll('.zh-text .math[data-math-rendered="true"] svg').length>=3);
+  assert.equal(await rootPanel.getAttribute('data-status'),'conflict');
+  assert.equal(await rootPanel.locator('.zh-text .fallback-label').isVisible(),true);
+  assert.deepEqual(await rootPanel.locator('.zh-text .math').evaluateAll(es=>es.map(e=>e.dataset.copyText)),['$x$','$y$','$k$']);
+  assert.equal(await rootPanel.locator('.zh-text [data-formula-id]').count(),0);
+  assert.equal(await rootPanel.locator('.zh-text').textContent().then(s=>s.includes('甲')),false);
+  await rootPanel.locator('.retained-rich summary').click();assert.equal(await rootPanel.locator('.retained-rich-text').textContent(),prior);assert.equal(await rootPanel.locator('img').count(),0);
+  assert.equal(await rootPanel.getByRole('button',{name:'编辑中文',exact:true}).count(),0);
+  assert.equal(await rootPanel.getByRole('button',{name:'仅重译本段'}).count(),0);
+  // A verified current mapping is not mistreated as a conflict.
+  await send(page,snap({...b,chinese:matching},2));
+  await page.waitForFunction(()=>document.querySelectorAll('.zh-text [data-formula-id]').length===3&&document.querySelectorAll('.zh-text .math[data-math-rendered="true"] svg').length>=3);
+  assert.equal(await rootPanel.getAttribute('data-status'),'synced');assert.equal(await rootPanel.locator('.retained-rich').isVisible(),false);
+  // Host explicitly identifies a historical committed record; present old raw text only in copy panel.
+  const historical={...b,chinese:'',editable:false,translationReady:false,historicalAuthorConflict:true,retainedAuthorText:prior,status:'conflict',reason:'历史保护映射不兼容'};
+  await send(page,snap(historical,3));
+  assert.equal(await rootPanel.locator('.retained-rich').isVisible(),true);
+  assert.equal(await rootPanel.locator('.retained-rich-text').textContent(),prior);
+  await rootPanel.getByRole('button',{name:'仅重译本段',exact:true}).click();
+  assert.deepEqual((await getSent(page,'retranslateHistorical')).at(-1),{type:'retranslateHistorical',documentUri:'file:///test/main.tex',blockId:'historical',baseHash:'same'});
+  assert.equal((await getSent(page,'retranslateBlocks')).length,0);assert.equal((await getSent(page,'edit')).length,0);
+  await send(page,snap({...historical,status:'translating'},4));assert.equal(await rootPanel.getByRole('button',{name:'仅重译本段',exact:true}).isDisabled(),true);assert.equal(await rootPanel.locator('.retained-rich').isVisible(),true);
+  await send(page,snap({...b,chinese:matching},5));assert.equal(await rootPanel.locator('.retained-rich').isVisible(),false);
+  // Old formula/table draft must not open an empty, unsafe editor.
+  for(const [i,kind] of ['formula','table'].entries()){
+   const oldDraft={...b,kind:kind==='table'?'table':'paragraph',editable:false,status:'conflict',translationReady:false,unverifiedDraft:true,draftKind:kind,draft:'old value <img src=x>',retainedChanges:['old → new'],reason:'旧目标未核实'};
+   await send(page,snap(oldDraft,6+i));assert.equal(await rootPanel.locator('.formula-panel').isVisible(),false);assert.equal(await rootPanel.locator('.table-panel').isVisible(),false);assert.equal(await rootPanel.locator('.retained-rich').isVisible(),true);assert.equal(await rootPanel.locator('.retained-rich-text').textContent(),'old value <img src=x>\nold → new');assert.equal(await rootPanel.locator('img').count(),0);
+  }
+  assert.equal((await getSent(page,'retry')).length,0);assert.equal((await getSent(page,'formulaEdit')).length,0);assert.equal((await getSent(page,'tableCellEdit')).length,0);assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});

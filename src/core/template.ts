@@ -1,5 +1,5 @@
 import { stripLatexComments } from "./comment";
-export type PresentationRole="title"|"heading"|"author"|"affiliation"|"abstract"|"highlight"|"keywords"|"classification"|"structure";
+export type PresentationRole="title"|"heading"|"author"|"affiliation"|"abstract"|"highlight"|"keywords"|"classification"|"structure"|"localPreview";
 export interface BlockPresentation {role:PresentationRole;hidden?:boolean;text?:string;appendix?:boolean;level?:number}
 export const ENV_PRESENTATION:Record<string,PresentationRole>={
  abstract:"abstract",highlights:"highlight",keyword:"keywords",keywords:"keywords",IEEEkeywords:"keywords",IEEEabstract:"abstract"

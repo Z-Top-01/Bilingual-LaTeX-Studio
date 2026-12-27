@@ -32,7 +32,7 @@ async function run(){
   const snapshot=()=>controller.snapshot();
   const blockFor=(needle)=>snapshot().blocks.find(b=>!b.orphan&&b.source.includes(needle));
   async function waitSynced(){
-    await until(()=>snapshot().blocks.every(b=>!b.editable||b.status==='synced'),'all editable synthetic blocks synchronized');
+    await until(()=>snapshot().blocks.some(b=>b.editable)&&snapshot().blocks.every(b=>!b.editable||b.status==='synced'),'all editable synthetic blocks synchronized');
   }
   const send=(type,fields={})=>controller.handleMessage({type,...fields});
   const msg=(b,formula,text)=>({
@@ -167,6 +167,47 @@ async function run(){
       assert.equal(doc.getText(),changed,'stale proposal must not modify source');
       const stale=snapshot().blocks.find(x=>x.id===again.id);
       assert.equal(stale.draft,'x+4');assert.equal(stale.status,'conflict');
+    });
+    await test('0.2.4 collisions in unchanged source cannot restore, retry or commit by reused formula or slot number',async()=>{
+      const text='Read \\href{url}{same} same $x$$y$ same.';
+      const fixture=path.join(workspace,'legacy-targets.tex');
+      fs.writeFileSync(fixture,text);
+      const fileDoc=await vscode.workspace.openTextDocument(vscode.Uri.file(fixture));
+      await controller.openDocument(fileDoc,false);await waitSynced();
+      const uri=fileDoc.uri.toString(),base=blockFor('Read'),hash=base.currentHash;
+      assert.equal(base.formulas.find(f=>f.id==='a6').tex,'x');
+      assert.equal(hash,require('node:crypto').createHash('sha256').update(text).digest('hex'));
+      const prior={...calls};
+      for(const kind of ['formula','revise']){
+        const id='legacy-'+kind,d={id,uri,operationType:kind,kind:'paragraph',source:text,sourceStart:0,sourceEnd:text.length,
+          baseHash:hash,baseDocumentHash:hash,baseChinese:'旧译',text:kind==='formula'?'y+1':'旧译',revision:1,savedAt:Date.now()};
+        // In 0.2.4 the link was opaque. a6 was y and s2 was outside the link.
+        if(kind==='formula')d.formulaId='a6';
+        else d.preparedResearch={id:'legacy-polish',summary:'Old polish',documentHash:hash,baseHash:hash,start:0,end:text.length,
+          changes:[{slotId:'s2',expectedOldText:'same',replacement:'changed'}]};
+        controller.store.putDraft(d);
+        await controller.reopenForTests();
+        const find=()=>snapshot().blocks.find(b=>b.id===id);
+        assert.equal(find().status,'conflict');assert.equal(find().unverifiedDraft,true);
+        assert.equal(find().draft,d.text);assert.equal(find().draftFormulaId,undefined);assert.ok(!find().proposal);
+        const msg={documentUri:uri,blockId:id};
+        await send('retry',msg);await send('edit',{...msg,baseHash:hash,text:'replacement',revision:2});
+        await send('confirm',{...msg,operationId:'legacy-polish'});
+        assert.ok(!find().proposal);assert.equal(fileDoc.getText(),text);
+        assert.deepEqual(controller.store.draft(uri,id),d);assert.deepEqual(calls,prior);
+        await send('discard',msg);await waitSynced();
+      }
+      const block=blockFor('Read'),y=block.formulas.find(f=>f.tex==='y');
+      const pending=await begin(block,y,'y+1');
+      assert.ok(pending.proposal);
+      const current=controller.store.draft(uri,block.id);
+      assert.ok(current.mapHash&&current.targetHash);
+      current.formulaId='a6';
+      await controller.reopenForTests();
+      const conflict=blockFor('Read');
+      assert.equal(conflict.status,'conflict');assert.ok(!conflict.proposal);
+      await send('confirm',{documentUri:uri,blockId:conflict.id,operationId:pending.proposal.operationId});
+      assert.equal(fileDoc.getText(),text);
     });
   }finally{
     if(controller)await controller.flushPersistence();

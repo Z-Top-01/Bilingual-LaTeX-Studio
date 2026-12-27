@@ -1,3 +1,25 @@
+# 0.2.7
+
+- 网页视图重新连接、草稿恢复及重新编辑时，严格保持原有目标身份；没有可靠映射证据的历史草稿继续作为只读冲突保留，不能通过待保存消息重新生成身份。
+- 历史已确认中文译文恢复时同时校验源映射与保护标记身份；兼容的本地翻译记录优先复用，不将不兼容的历史译文解释为当前公式或数据。保留历史原文和手动恢复入口，不因升级批量清除缓存或主动重译历史记录。
+- 完善引用环境结束命令的重定义检测，跳过真实注释和可确认的字面代码区域。保留对复杂或动态结构的保守保护。
+- 清理未验证旧草稿的重复编辑控件，保留清晰的原因、复制与放弃入口；完善隔离升级和真实界面回归测试。
+- English: preserve verified editor target identities through Webview reconnect and restore; validate historical author-approved translations against current source maps, retain older records, and improve safe literal-environment detection and read-only conflict presentation.
+
+# 0.2.6
+
+- 修复旧草稿可能指向错误公式或重复文字的问题。新草稿和已准备的科研建议分别记录源码映射与目标身份，恢复、重试及提交时校验。缺少证据的旧草稿保留供复制，禁止直接应用。
+- 识别动态命令构造，保守关闭扩展包装解析。命令与环境声明扫描跳过 LaTeX 注释。局部解析预算按正文块独立计算。
+- 修复首个恢复块隐藏时警告丢失的问题。并发打开同一文档时等待磁盘核验和草稿恢复。修正 simple-swizzle 锁定版本并对打包依赖进行版本检查。
+- English: validate draft targets across parser changes, isolate parsing budgets, ignore commented declarations, preserve visible recovery warnings and verify bundled dependency versions.
+
+# 0.2.5
+
+- 局部使用 unified-latex 校验排版命令与正文参数，支持常用颜色、盒子、链接、下划线、删除线、引文环境和同文件简单单参数格式宏。保留原始 UTF-16 源码位置和局部写回校验。
+- 未注册环境中的简单纯文本支持本地只读预览。文档环境损坏时按段显示原文和诊断，禁止自动翻译及写回。宏定义改变保护范围时取消旧请求并保留冲突草稿。
+- 新增期刊模板解析矩阵、浏览器和隔离 VS Code 回归用例。
+- English: localized formatting and macro parsing, read-only recovery for malformed documents, and regression tests for protected ranges.
+
 # 0.2.4
 
 - 扩展期刊模板的结构解析：识别安全的排版分组、缩进、局部排版设置、贡献段落、证明环境和常见期刊元数据，恢复分组中的正文、插图和公式，原始 LaTeX 及编辑保护保持不变。

@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.2.2" src="https://img.shields.io/badge/version-0.2.2-315e9c?style=flat-square" />
+  <img alt="Version 0.2.7" src="https://img.shields.io/badge/version-0.2.7-315e9c?style=flat-square" />
   <img alt="VS Code Extension" src="https://img.shields.io/badge/VS%20Code-extension-007ACC?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-source-3178C6?style=flat-square" />
   <img alt="MIT source license" src="https://img.shields.io/badge/Studio%20source-MIT-438263?style=flat-square" />
@@ -20,7 +20,7 @@
 
 ---
 
-> **v0.2.2｜独立科研工作区** · 不包含旧 PaperMirror 兼容运行时，采用来源明确的独立数学渲染组件。
+> **v0.2.7｜独立科研工作区** · 不包含旧 PaperMirror 兼容运行时，采用来源明确的独立数学渲染组件。
 >
 > **隐私与费用提示：** 默认 Mock 演示不调用模型。明确同意所选接口后，打开/保存论文及可见章节处理缺失译文时会自动发出请求，手动重译、修订和润色也会请求；接口收到所需原文/上下文、适用术语及风格规则，API Key 仅用于认证。普通文字并未自动匿名化。接收方、处理地点和留存期取决于用户选择的服务；服务商可能收费。作者不收集译文、凭据或遥测。扩展宿主的本地翻译记忆永久保留、无自动淘汰；此版没有内置批量清除按钮。可选的 PDF 图像/导出调用本机 Poppler 或浏览器。请参阅 [隐私声明](PRIVACY.md)。
 >
@@ -28,6 +28,19 @@
 
 <p align="center"><img src="public-assets/research-demo.png" alt="左右双语论文工作台与章节大纲" width="100%" /></p>
 <p align="center"><sub>0.2.1 实际 Webview 在隔离 Edge 中使用合成稿件与模拟宿主消息渲染。所有数据均为演示，无真实论文或 API 凭据。</sub></p>
+
+## 0.2.7 的草稿兼容与解析保护
+
+升级前保存的草稿可能使用旧解析器生成的公式或文字编号。无法核实原始目标时，工作台会保留草稿并标明冲突。请先展开并复制需要的内容，核对英文源码，再放弃旧草稿、重新编辑。此保护不会清除翻译记忆。
+
+升级后历史已确认译文的保护标记必须与当前源码映射相符；无法核实的历史译文不会当作当前译文显示。工作台保留历史内容，先尝试复用可验证的本地翻译记忆，必要时由作者明确选择对应段落重新翻译。
+
+动态生成命令名的文档会保守停用扩展包装解析。每个正文块单独计算解析预算。
+
+- 支持提取常用颜色、下划线、删除线、链接显示文字和部分盒子命令的正文。颜色、网址、书签文字与引用键保持锁定。支持 quote、quotation 和 verse 环境。
+- 可识别同一文件导言区中的部分单参数格式宏，例如 `\newcommand{\rev}[1]{\textcolor{red}{#1}}`。嵌套定义、条件定义、重复定义和其他文件中的宏不自动推断。
+- 未识别环境里的简单纯文本可在本地只读预览。文档环境无法配对时，保留分段英文和行号提示，暂停该文档的自动翻译和写回。修正源文件后重新解析。
+- 局部解析使用 [unified-latex](https://github.com/siefkenj/unified-latex)，所有写回仍按原始源码位置校验。
 
 ## ✨ 为什么做这个插件？
 
@@ -77,13 +90,13 @@ npm run package
 在 VS Code 命令面板执行 **Extensions: Install from VSIX...**，选择本地生成的：
 
 ```text
-releases/bilingual-latex-studio-0.2.2.vsix
+releases/bilingual-latex-studio-0.2.7.vsix
 ```
 
 也可在终端执行：
 
 ```bash
-code --install-extension releases/bilingual-latex-studio-0.2.2.vsix
+code --install-extension releases/bilingual-latex-studio-0.2.7.vsix
 ```
 
 打开 `examples/bilingual-demo.tex` 或 `examples/visual-demo/visual-demo.tex`，点击编辑器右上角 **A/中**。默认 Mock 模式无需网络或 API Key，可先验证界面和安全编辑流程。Mock 输出是演示译文，不是真实模型翻译。

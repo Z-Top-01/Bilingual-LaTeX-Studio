@@ -2,7 +2,7 @@
   "name": "bilingual-latex-studio",
   "displayName": "Bilingual LaTeX Studio 双语科研写作",
   "description": "Editable bilingual LaTeX. Mock offline. With endpoint consent, opening/saving or manual actions send needed prose/context, glossary/style and auth key to your chosen model; prose is not anonymized. Recipient, location, retention and fees depend on provider; no publisher collection/telemetry. Local memory retained indefinitely (manual removal). Optional PDF uses local Poppler/browser. See README/Privacy.",
-  "version": "0.2.4",
+  "version": "0.2.7",
   "publisher": "Z-Top-01",
   "icon": "public-assets/logo.png",
   "license": "MIT",
@@ -41,7 +41,8 @@
     "vscode:prepublish": "npm run build",
     "build:test": "node scripts/build.cjs --test-build",
     "package:test": "node scripts/package-test.cjs",
-    "release:sync": "node scripts/package-release.cjs --sync-only"
+    "release:sync": "node scripts/package-release.cjs --sync-only",
+    "test:upgrade": "node scripts/test-upgrade.cjs"
   },
   "contributes": {
     "commands": [
@@ -197,11 +198,12 @@
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.90.0",
+    "@unified-latex/unified-latex-util-parse": "1.8.4",
     "@vscode/vsce": "^3.6.0",
     "esbuild": "^0.25.0",
+    "playwright": "1.62.1",
     "tsx": "^4.19.0",
     "typescript": "^5.9.0",
-    "playwright": "1.62.1",
     "yauzl": "3.4.0"
   },
   "repository": {

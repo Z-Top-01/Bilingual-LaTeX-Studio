@@ -92,7 +92,7 @@ async function run(){
       editor=await vscode.window.showTextDocument(doc,{preview:false});
       await controller.openDocument(doc,false);
       assert.equal(doc.eol,vscode.EndOfLine.CRLF);
-      const hit=await until(()=>locate(),'table cells');
+      const hit=await until(()=>{const v=locate();return v?.cell.editable&&v;},'editable table cells');
       assert.ok(hit.cell.editable);
       assert.equal(hit.b.editable,false);
       assert.equal(hit.b.chinese,hit.b.source);

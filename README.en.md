@@ -11,6 +11,14 @@
 
 > **Privacy and fees:** Mock makes no model calls by default. After explicit consent to your chosen endpoint, opening/saving manuscripts and processing visible cache misses can automatically send required text/context; explicit retranslation, revision and polishing also send requests. Glossary/style rules may be included and the API key is used for authentication. Prose is not anonymized. Recipient, jurisdiction, retention and fees depend on the selected provider. No publisher telemetry or manuscript/credential collection. Local translation memory persists without automatic eviction; there is no in-app bulk delete. Optional PDF previews/export invoke local Poppler or supported browsers. See [Privacy](PRIVACY.md).
 
+## Parsing and recovery in 0.2.7
+
+Drafts without verifiable target mappings are retained as read-only conflicts. Copy the retained content and check the English source before discarding and re-entering the edit. Existing translation memory is preserved.
+
+Previously author-approved translations are restored directly only when their source-map identity and ordered protected markers can be verified. The original historical record is retained; Studio first reuses verified local memory and otherwise waits for an explicit paragraph-level retranslation.
+
+The local parser recognizes common formatting wrappers, link text, quotation environments and simple single-argument formatting macros defined in the same preamble. Unknown environments with plain text can appear as local read-only previews. If the document cannot be paired, Studio shows read-only source passages and pauses translation and write-back until the source is repaired. The extension bundles unified-latex for local argument analysis. Patches use original source ranges.
+
 ## Highlights
 
 | Workspace | What you can do |
@@ -36,7 +44,7 @@ npm ci</code></pre>
 <pre><code>npm run check
 npm run build
 npm run package
-code --install-extension releases/bilingual-latex-studio-0.2.2.vsix</code></pre>
+code --install-extension releases/bilingual-latex-studio-0.2.7.vsix</code></pre>
 
 The independent build uses pinned official MathJax resources, not the PaperMirror VSIX import. See [Third-party notices](THIRD_PARTY_NOTICES.md).
 

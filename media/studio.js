@@ -88,7 +88,7 @@
     clearTimer(key);
     const draft = drafts.get(key);
     const entry = nodes.get(key);
-    if (!draft || (entry && (entry.composing||entry.inlineOpen||entry.inlineComposing))) return;
+    if (!draft || (entry && (integrityConflict(entry.block)||entry.composing||entry.inlineOpen||entry.inlineComposing))) return;
     if(entry?.lastPublishedRevision===draft.revision)return;
     if(entry)entry.lastPublishedRevision=draft.revision;
     post('edit', draft);
@@ -101,7 +101,7 @@
   function activeAtomEdits(entry){const local=drafts.get(entry.key);return cleanAtomEdits(local?local.atomEdits:entry.block?.draftAtomEdits);}
   function sameAtomEdits(a,b){return JSON.stringify(cleanAtomEdits(a))===JSON.stringify(cleanAtomEdits(b));}
   function capture(entry, schedule = true, atomEdits=activeAtomEdits(entry)) {
-    if (entry.composing || !entry.key || !entry.block || translationFailed(entry)) return;
+    if (entry.composing || !entry.key || !entry.block || integrityConflict(entry.block)||translationFailed(entry)) return;
     const prior = drafts.get(entry.key);
     const text = entry.textarea.value;
     if(entry.rawMode&&JSON.stringify(tokenSequence(text))!==JSON.stringify(tokenSequence(prior?.text??entry.block.draft??entry.block.chinese??''))){
@@ -153,7 +153,7 @@
   }
   function canEdit(entry) {
     const b=entry.block;
-    return !!(!entry.foreign&&b?.editable && typeof b.draftExplicitRichSource!=='string' && !isVisual(b) && !translationFailed(entry) && (b.translationReady!==false || hasDraft(entry)) && !entry.insertionOpen && !entry.formulaOpen && !formulaDrafts.has(entry.key) && !['insert','delete','formula','table'].includes(b.draftKind) && b.status!=='applying' && (!['idle','translating'].includes(b.status) || drafts.has(entry.key) || b.draft!==undefined));
+    return !!(!entry.foreign&&b?.editable && !integrityConflict(b)&&typeof b.draftExplicitRichSource!=='string' && !isVisual(b) && !translationFailed(entry) && (b.translationReady!==false || hasDraft(entry)) && !entry.insertionOpen && !entry.formulaOpen && !formulaDrafts.has(entry.key) && !['insert','delete','formula','table'].includes(b.draftKind) && b.status!=='applying' && (!['idle','translating'].includes(b.status) || drafts.has(entry.key) || b.draft!==undefined));
   }
   function setEditing(entry, on) {
     if (on) {
@@ -229,9 +229,30 @@
     return pieces;
   }
 
-  function inlineTarget(entry,id){return entry.foreign?undefined:entry.block?.inlineTargets?.find(t=>t.id===id||t.id==='LOCK_'+id);}
+  function inlineTarget(entry,id){return entry.foreign||integrityConflict(entry.block)?undefined:entry.block?.inlineTargets?.find(t=>t.id===id||t.id==='LOCK_'+id);}
   function stagedValue(entry,id){return activeAtomEdits(entry).find(e=>e.id===id)?.text;}
   function tokenSequence(text){return String(text).match(/\[\[LOCK_[^\]]+\]\]/g)||[];}
+  function integrityConflict(block){return !!(block?.unverifiedDraft||block?.historicalAuthorConflict||block?.clientIntegrityConflict);}
+  function locksMatch(text,atoms){
+    if(typeof text!=='string'||!Array.isArray(atoms))return false;
+    const expected=atoms.map(a=>'[[LOCK_'+String(a.id).replace(/^LOCK_/,'')+']]');
+    const actual=tokenSequence(text);
+    return expected.length===actual.length&&new Set(expected).size===expected.length&&expected.every((t,i)=>t===actual[i])&&!text.replace(/\[\[LOCK_[^\]]+\]\]/g,'').includes('[[LOCK_');
+  }
+  // A host-side proof of the historical map is still required; the UI cannot
+  // detect same-ID/different-meaning aliases. But it can fail closed on visibly
+  // incompatible token sequences, rather than painting current atoms under
+  // old labels or letting an invalid pending edit reach the host.
+  function verifyMirrorBlock(block,uri){
+    if(!block||integrityConflict(block)||block.translationReady!==true||isVisual(block)||['math','readonly','environment','structure','recovery','comment'].includes(block.kind))return block;
+    const local=drafts.get(keyOf(uri,block.id));
+    const proseDraft=block.draftKind===undefined||block.draftKind==='revise';
+    const badChinese=!locksMatch(block.chinese,block.atoms);
+    const badDraft=proseDraft&&typeof block.draft==='string'&&!locksMatch(block.draft,block.atoms);
+    const badLocal=!!local&&!locksMatch(local.text,block.atoms);
+    if(!badChinese&&!badDraft&&!badLocal)return block;
+    return {...block,clientIntegrityConflict:true,retainedAuthorText:badChinese?block.chinese:undefined,status:'conflict',editable:false,translationReady:false,reason:'保护标记与当前英文结构不一致。仅显示当前英文；历史内容保留供复制，无法安全编辑或回写。',proposal:undefined,canInsert:false,canDelete:false};
+  }
   function richTokenPart(entry,piece){
     const atom=lockAtom(entry,piece.atomId),target=inlineTarget(entry,piece.atomId);
     const lock=element('span','rich-lock');
@@ -543,8 +564,8 @@
     rawToggle.hidden=true;Object.assign(entry,{rawToggle,rawMode:false,segmentSignature:null});
     const exactButton=button('精确定位',()=>revealEnglish(entry),'定位已选中的英文；否则定位当前段');exactButton.hidden=true;entry.exactButton=exactButton;
     const revealButton = button('定位英文', () => post('reveal',{documentUri:entry.sourceUri||uri,blockId:entry.block.id}), '在 VS Code 中定位源段落');
-    const retranslateButton = button('重译', () => requestRetranslation(uri,translationTargets([entry])), '仅重新翻译本段（有草稿时不可用）');
-    const retryButton = button('重试', () => {clearTimer(entry.key);post('retry',{documentUri:uri,blockId:entry.block.id});}, '重新生成或重试');
+    const retranslateButton = button('重译', () => {if(entry.block?.historicalAuthorConflict){if(canRetranslateHistorical(entry))post('retranslateHistorical',{documentUri:uri,blockId:entry.block.id,baseHash:entry.block.currentHash??entry.block.baseHash});}else if(!integrityConflict(entry.block))requestRetranslation(uri,translationTargets([entry]));}, '仅重新翻译本段（有草稿时不可用）');
+    const retryButton = button('重试', () => {if(integrityConflict(entry.block))return;clearTimer(entry.key);post('retry',{documentUri:uri,blockId:entry.block.id});}, '重新生成或重试');
     const failureSettings=button('接口设置',()=>post('settings',{documentUri:uri}),'检查翻译 API 配置');
     failureSettings.hidden=true;
     const discardButton = button('放弃草稿', () => requestDiscard(entry), '放弃本段中文草稿');
@@ -611,7 +632,7 @@
   // to the existing paragraph.
   function structuralBusy(entry) {
     const b=entry.block;
-    return !b || entry.foreign || isVisual(b) || !!b.proposal || b.draft!==undefined || drafts.has(entry.key) || entry.editing || b.translationReady===false || entry.formulaOpen || formulaDrafts.has(entry.key)
+    return !b || integrityConflict(b)||entry.foreign || isVisual(b) || !!b.proposal || b.draft!==undefined || drafts.has(entry.key) || entry.editing || b.translationReady===false || entry.formulaOpen || formulaDrafts.has(entry.key)
       || ['applying','revising','translating','idle','conflict','failed','error'].includes(b.status);
   }
   function openInsertion(entry) {
@@ -656,6 +677,7 @@
   }
   function updateInsertion(entry) {
     const b=entry.block;
+    if(integrityConflict(b)){entry.insertion.hidden=true;entry.insertionOpen=false;return;}
     const active=b.draftKind==='insert';
     const local=insertionDrafts.get(entry.key);
     if(!entry.insertionInitialised){entry.insertionInitialised=true;if(local?.submitted&&!active&&!Array.from(acknowledgements.values()).some(a=>a.key===entry.key&&a.kind==='insert')){local.submitted=false;persist();}}
@@ -880,7 +902,7 @@
   }
   function canFormulaEdit(entry,descriptor){
     const b=entry?.block;
-    if(entry?.foreign||!descriptor?.editable||stripTexComments(descriptor.tex)!==descriptor.tex||!b||isVisual(b)||entry.editing||entry.insertionOpen||drafts.has(entry.key)||insertionDrafts.has(entry.key)||b.status==='applying'||b.status==='conflict')return false;
+    if(entry?.foreign||integrityConflict(b)||!descriptor?.editable||stripTexComments(descriptor.tex)!==descriptor.tex||!b||isVisual(b)||entry.editing||entry.insertionOpen||drafts.has(entry.key)||insertionDrafts.has(entry.key)||b.status==='applying'||b.status==='conflict')return false;
     if(b.draft!==undefined&&(b.draftKind!=='formula'||b.draftFormulaId!==descriptor.id))return false;
     const local=formulaDrafts.get(entry.key);
     return !local||local.formulaId===descriptor.id;
@@ -948,6 +970,7 @@
   function renderFormulaEditor(entry){
     const b=entry.block;
     if(!b)return;
+    if(integrityConflict(b)){entry.formulaPanel.hidden=true;entry.formulaOpen=false;entry.formulaTarget=null;return;}
     const active=b.draftKind==='formula'&&typeof b.draft==='string';
     let local=formulaDrafts.get(entry.key);
     if(active&&typeof b.draftFormulaId==='string'){
@@ -1090,7 +1113,7 @@
   }
   function canTableEdit(entry,tableId,cellId){
     const b=entry.block,cell=cellDescriptor(entry,tableId,cellId),d=tableDrafts.get(entry.key);
-    return !!(!entry.foreign&&b?.kind==='table'&&cell?.editable&&stripTexComments(cell.tex)===cell.tex&&!entry.editing&&!entry.formulaOpen&&!entry.insertionOpen&&
+    return !!(!entry.foreign&&!integrityConflict(b)&&b?.kind==='table'&&cell?.editable&&stripTexComments(cell.tex)===cell.tex&&!entry.editing&&!entry.formulaOpen&&!entry.insertionOpen&&
       !drafts.has(entry.key)&&!formulaDrafts.has(entry.key)&&!insertionDrafts.has(entry.key)&&
       !['applying','conflict','stale'].includes(b.status)&&
       (b.draft===undefined||(b.draftKind==='table'&&b.draftTableId===tableId&&b.draftCellId===cellId))&&
@@ -1237,6 +1260,7 @@
   }
   function renderTableEditor(entry){
     const b=entry.block;let d=tableDrafts.get(entry.key);
+    if(integrityConflict(b)){entry.tablePanel.hidden=true;entry.tableOpen=false;entry.tableTarget=null;return;}
     const active=b.draftKind==='table'&&typeof b.draft==='string';
     if(active&&typeof b.draftTableId==='string'&&typeof b.draftCellId==='string'){
       if(!d||d.submitted||d.text===b.draft){
@@ -1340,13 +1364,21 @@
     const atoms = Array.isArray(entry.block.atoms) ? entry.block.atoms : [];
     const originalFallback=(!entry.block.translationReady&&translationFailed(entry)) || (entry.block.translationReady===false && !hasDraft(entry) && entry.block.editable);
     const previousTranslation=translationFailed(entry)&&entry.block.translationReady===true;
-    const signature = JSON.stringify([text, atoms,entry.block.kind,entry.block.presentation,entry.block.displaySource,entry.block.displayMacros,entry.block.references,snapshot?.referenceVersion,entry.block.editable,originalFallback,previousTranslation,entry.block.source,entry.block.formulas,entry.block.draftKind,entry.block.status,entry.block.inlineTargets,activeAtomEdits(entry),!!formulaDrafts.has(entry.key),!!drafts.has(entry.key)]);
+    const signature = JSON.stringify([text, atoms,entry.block.reason,entry.block.kind,entry.block.presentation,entry.block.displaySource,entry.block.displayMacros,entry.block.references,snapshot?.referenceVersion,entry.block.editable,originalFallback,previousTranslation,entry.block.source,entry.block.formulas,entry.block.draftKind,entry.block.status,entry.block.inlineTargets,integrityConflict(entry.block),activeAtomEdits(entry),!!formulaDrafts.has(entry.key),!!drafts.has(entry.key)]);
     if (entry.lastPreview === signature) return;
     entry.lastPreview = signature;
     const byId = new Map(atoms.map(a => [String(a.id), a]));
     entry.preview.replaceChildren();
     const role=presentationRole(entry.block);
     if(emptyReadingBlock(entry.block)&&!hasDraft(entry)){return;}
+    if(integrityConflict(entry.block)){
+      entry.preview.append(element('span','fallback-label',entry.block.historicalAuthorConflict?'英文原文（历史译文待核对）':'英文原文（保护范围待核对）'));
+      const raw=element('span','fallback-source');entry.preview.append(raw);
+      const shown=displayed(entry.block.displaySource,entry.block.source,entry.block.displayMacros,true);
+      if(entry.block.kind==='math')renderMathSpan(raw,shown,undefined,true,'math');
+      else appendTex(raw,metadataValue(shown),0,entry.block.references);
+      return;
+    }
     if(metadataRoles.has(role)){appendTex(entry.preview,metadataText(entry.block),0,entry.block.references);return;}
     if(originalFallback){
       if(failed(entry)){entry.preview.append(element('span','fallback-label','英文原文（中文译文尚未生成）'));const raw=element('span','fallback-source');entry.preview.append(raw);const shown=displayed(entry.block.displaySource,entry.block.source||text||'',entry.block.displayMacros);if(entry.block.displaySource!==undefined||entry.block.displayMacros||role==='title')appendTex(raw,metadataValue(shown),0,entry.block.references);else raw.textContent=shown;}
@@ -1354,6 +1386,15 @@
       return;
     }
     if(previousTranslation)entry.preview.append(element('span','fallback-label','上一版中文译文（本次重译失败）'));
+    if(role==='localPreview'){
+      entry.preview.append(element('span','fallback-label','未知环境 · 本地只读'),document.createTextNode(entry.block.presentation.text));
+      return;
+    }
+    if(entry.block.kind==='recovery'){
+      entry.preview.append(element('span','fallback-label',entry.block.reason||'文档结构异常 · 本地只读'));
+      entry.preview.append(element('span','fallback-source',entry.block.source));
+      return;
+    }
     if (entry.block.kind==='math') {
       entry.preview.append(formulaNode({id:'display',kind:'math',text:entry.block.source,displayText:entry.block.displaySource},'math',entry,'display'));
       return;
@@ -1394,7 +1435,7 @@
     }
   }
   function renderProposal(entry) {
-    const p = entry.block.proposal;
+    const p = integrityConflict(entry.block)?undefined:entry.block.proposal;
     const local=entry.block.draftKind==='table'?tableDrafts.get(entry.key):entry.block.draftKind==='formula'?formulaDrafts.get(entry.key):drafts.get(entry.key);
     const localChanged=!!(local && (local.text!==entry.block.draft||(!['formula','table'].includes(entry.block.draftKind)&&!sameAtomEdits(local.atomEdits,entry.block.draftAtomEdits))));
     const signature = JSON.stringify([p,entry.block.status,localChanged]);
@@ -1469,11 +1510,26 @@
         persist();
       }
     }
+    const unsafe=integrityConflict(block);
+    if(unsafe){
+      // Preserve local input in its persisted collections, but never keep a
+      // live editor attached to an unverified current source anchor.
+      clearTimer(entry.key);entry.editing=false;entry.rawToggle.hidden=true;entry.textarea.hidden=true;entry.segmentEditor.hidden=true;entry.preview.hidden=false;
+      entry.inlineOpen=false;entry.inlineId=null;entry.inlinePanel.hidden=true;
+      entry.insertionOpen=false;entry.formulaOpen=false;entry.tableOpen=false;
+    }
     const structural=['insert','delete','formula','table'].includes(block.draftKind);
-    const displayText = drafts.get(entry.key)?.text ?? (structural||typeof block.draftExplicitRichSource==='string'?undefined:block.draft) ?? block.chinese ?? '';
-    const retained=!entry.foreign&&typeof block.draftExplicitRichSource==='string'&&block.draftExplicitRichSource.length>0;
-    entry.retainedRich.hidden=!retained;entry.retainedText.textContent=retained?block.draftExplicitRichSource:'';
-    entry.retainedSummary.textContent=block.status==='conflict'?'英文结构草稿 · 冲突，保留供复制':'保留的英文结构草稿';
+    const displayText = unsafe?block.source:drafts.get(entry.key)?.text ?? (structural||typeof block.draftExplicitRichSource==='string'?undefined:block.draft) ?? block.chinese ?? '';
+    const copies=[];
+    const preserve=value=>{if(typeof value==='string'&&value&&!copies.includes(value))copies.push(value);};
+    preserve(block.retainedAuthorText);
+    preserve(block.draftExplicitRichSource);
+    if(block.unverifiedDraft||block.clientIntegrityConflict){preserve(block.draft);for(const value of block.retainedChanges||[])preserve(value);}
+    if(unsafe){for(const collection of [drafts,formulaDrafts,tableDrafts,insertionDrafts,inlinePending]){const record=collection.get(entry.key);preserve(record?.text);for(const edit of record?.atomEdits||[])preserve(edit.text);}}
+    const copyText=copies.join('\n');
+    const retained=!entry.foreign&&typeof copyText==='string'&&copyText.length>0;
+    entry.retainedRich.hidden=!retained;entry.retainedText.textContent=retained?copyText:'';
+    entry.retainedSummary.textContent=block.historicalAuthorConflict?'历史中文译文 · 保留供复制（不对应当前结构）':unsafe?'目标未核实 · 保留草稿或历史译文供复制':block.status==='conflict'?'英文结构草稿 · 冲突，保留供复制':'保留的英文结构草稿';
     if(translationFailed(entry)&&entry.editing&&!entry.composing){entry.editing=false;entry.textarea.hidden=true;entry.segmentEditor.hidden=true;entry.rawToggle.hidden=true;entry.preview.hidden=false;entry.editButton.textContent='编辑中文';}
     // Host may replace snapshots during a provider call. Never write a composing
     // or actively locally edited textarea, even if the new snapshot is stale.
@@ -1496,10 +1552,12 @@
     entry.retryButton.hidden = !['failed','error','conflict','stale'].includes(block.status)&&!(block.status==='draft'&&block.draft!==undefined);
     entry.retryButton.textContent=translationFailed(entry)&&!isVisual(block)?'重试翻译':block.draftKind==='insert'?'重试新增':block.draftKind==='delete'?'重试删除':block.draftKind==='table'?'重试表格校验':block.draftKind==='formula'?'重试公式校验':failed(entry)?'重试英文修订':block.status==='draft'?'生成英文建议':'重试';
     entry.failureSettings.hidden=entry.foreign||!failed(entry)||isVisual(block);
-    if(entry.foreign||isVisual(block)&&block.draftKind!=='table')entry.retryButton.hidden=true;
+    if(unsafe||entry.foreign||isVisual(block)&&block.draftKind!=='table')entry.retryButton.hidden=true;
     entry.discardButton.hidden = entry.foreign||(!drafts.has(entry.key) && block.draft === undefined);
     entry.insertButton.hidden=entry.foreign||isVisual(block)||!block.canInsert; entry.deleteButton.hidden=entry.foreign||isVisual(block)||!block.canDelete;
-    entry.retranslateButton.hidden=entry.foreign||isVisual(block)||!block.editable||isStructuralBlock(block)||metadataRoles.has(presentationRole(block));
+    entry.retranslateButton.textContent=block.historicalAuthorConflict?'仅重译本段':'重译';
+    entry.retranslateButton.hidden=block.historicalAuthorConflict?entry.foreign||!!block.unverifiedDraft:entry.foreign||unsafe||isVisual(block)||!block.editable||isStructuralBlock(block)||metadataRoles.has(presentationRole(block));
+    if(unsafe){entry.insertButton.hidden=true;entry.deleteButton.hidden=true;entry.failureSettings.hidden=true;entry.editButton.hidden=true;if(block.historicalAuthorConflict&&!block.unverifiedDraft)entry.discardButton.hidden=true;}
     const blockBusy=block.draft!==undefined||drafts.has(entry.key)||formulaDrafts.has(entry.key)||entry.formulaOpen||!!block.proposal||block.translationReady===false||['applying','revising','translating','idle','conflict','failed','error'].includes(block.status);
     entry.insertButton.disabled=blockBusy||entry.editing; entry.deleteButton.disabled=blockBusy||entry.editing||entry.insertionOpen;
     if(!entry.foreign){updateInsertion(entry);renderFormulaEditor(entry);renderTableEditor(entry);}else{entry.insertion.hidden=true;entry.formulaPanel.hidden=true;entry.tablePanel.hidden=true;entry.inlinePanel.hidden=true;}
@@ -1536,6 +1594,7 @@
     if(isVisual(b))return false;
     const role=presentationRole(b);
     if(metadataRoles.has(role)||role==='title'||sectionLabels[role]||role==='appendix')return false;
+    if(role==='localPreview')return false;
     if(role==='structure'||b.kind==='structure'||b.kind==='comment')return true;
     const source=stripTexComments(b.source).trim();
     if(onlyLayoutCommands(source))return true;
@@ -1552,15 +1611,17 @@
     const calm=['synced','readonly','idle','translating'].includes(b.status)&&!draft&&!interacting;
     entry.root.dataset.calm=String(calm);entry.root.dataset.interacting=String(!!interacting);
     entry.root.dataset.structure=String(isStructuralBlock(b));
+    entry.root.dataset.recovery=String(b.kind==='recovery');
+    entry.root.dataset.integrityConflict=String(integrityConflict(b));
     const pureComment=b.kind==='comment'||(!isVisual(b)&&!b.editable&&!stripTexComments(b.source).trim()&&(String(b.source||'').trim()!==''||(b.atoms||[]).some(a=>a.kind==='comment')||['readonly','environment'].includes(b.kind)));
-    entry.root.hidden=(pureComment&&!draft&&!interacting)||(emptyReadingBlock(b)&&!draft&&!interacting&&!failed(entry))||isStructuralBlock(b)&&!diagnosticsVisible&&!sourceVisible&&!draft&&!failed(entry)&&!interacting;
-    entry.state.hidden=(calm||(!draft&&!interacting&&['idle','translating'].includes(b.status)))&&!diagnosticsVisible;
+    entry.root.hidden=!integrityConflict(b)&&((pureComment&&!draft&&!interacting)||(emptyReadingBlock(b)&&!draft&&!interacting&&!failed(entry))||isStructuralBlock(b)&&!diagnosticsVisible&&!sourceVisible&&!draft&&!failed(entry)&&!interacting);
+    entry.state.hidden=!integrityConflict(b)&&(calm||(!draft&&!interacting&&['idle','translating'].includes(b.status)))&&!diagnosticsVisible;
     entry.reason.hidden=!((diagnosticsVisible&&b.reason)||failed(entry)||(['conflict','stale'].includes(b.status)&&b.reason));
     entry.source.hidden=!sourceVisible;
     if(!entry.editing)entry.editButton.disabled=!canEdit(entry);
     entry.insertButton.disabled=structuralBusy(entry)||entry.insertionOpen;
     entry.deleteButton.disabled=structuralBusy(entry)||entry.insertionOpen||insertionDrafts.has(entry.key);
-    entry.retranslateButton.disabled=!canRetranslate(entry);
+    entry.retranslateButton.disabled=entry.block.historicalAuthorConflict?!canRetranslateHistorical(entry):!canRetranslate(entry);
     if(insertionDrafts.has(entry.key)&&b.draftKind!=='insert'&&!failed(entry)){entry.state.textContent='新增段落草稿 · 未写回';entry.state.dataset.level='alert';entry.state.hidden=false;}
     if(formulaDrafts.has(entry.key)&&b.draftKind!=='formula'&&!failed(entry)){entry.state.textContent='公式修改草稿 · 未写回';entry.state.dataset.level='alert';entry.state.hidden=false;}
     if(tableDrafts.has(entry.key)&&b.draftKind!=='table'&&!failed(entry)){entry.state.textContent='表格数据草稿 · 未写回';entry.state.dataset.level='alert';entry.state.hidden=false;}
@@ -1622,6 +1683,7 @@
     }
     if (Number.isFinite(msg.version)) versions.set(uri,msg.version);
     closeTranslationMenu();
+    msg={...msg,blocks:msg.blocks.map(b=>verifyMirrorBlock(b,uri))};
     const oldUri=snapshot?.documentUri;
     snapshot = {...msg,documentUri:uri};
     if(oldUri!==uri){selectedResearchId='';outlineSignature='';lastViewport='';visibleKeys.clear();if(CSS.highlights)CSS.highlights.delete('research-source-match');}
@@ -1751,11 +1813,15 @@
   // than treating its raw text as an instruction for the host/provider.
   function canRetranslate(entry) {
     const b=entry?.block;
-    return !!(!entry?.foreign&&b?.editable && !isVisual(b) && !isStructuralBlock(b) && !emptyReadingBlock(b) && b.kind!=='math' && b.kind!=='readonly' &&
+    return !!(!entry?.foreign&&b?.editable && !integrityConflict(b) && !isVisual(b) && !isStructuralBlock(b) && !emptyReadingBlock(b) && b.kind!=='math' && b.kind!=='readonly' &&
       !entry.root.hidden && !entry.preview.hidden && !entry.editing && !entry.insertionOpen && !entry.formulaOpen &&
       !hasDraft(entry) && !insertionDrafts.has(entry.key) && !formulaDrafts.has(entry.key) &&
       !['readonly','conflict','stale','draft','review','applying','revising','translating'].includes(b.status) &&
       typeof (b.currentHash??b.baseHash)==='string');
+  }
+  function canRetranslateHistorical(entry){
+    const b=entry?.block;
+    return !!(!entry?.foreign&&b?.historicalAuthorConflict&&!b.unverifiedDraft&&!b.clientIntegrityConflict&&!isVisual(b)&&!hasDraft(entry)&&!insertionDrafts.has(entry.key)&&!inlinePending.has(entry.key)&&['conflict','failed','error'].includes(b.status)&&typeof (b.currentHash??b.baseHash)==='string');
   }
   function translationTargets(entries) {
     return entries.filter(canRetranslate).map(entry=>({blockId:entry.block.id,baseHash:entry.block.currentHash??entry.block.baseHash}));

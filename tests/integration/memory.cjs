@@ -45,8 +45,9 @@ async function run(){
    assert.equal(typeof user.text,'string','tests should translate only; no revision/insert');
    assert.equal(req.headers.authorization,undefined,'loopback should not send authorization');
    requests.push({route:req.url,model:body.model,text:user.text});
+   // Keep responses distinguishable without fabricating numeric evidence in locked text.
    res.writeHead(200,{'content-type':'application/json'});
-   res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({translation:'Memory '+requests.length+' '+user.text})},finish_reason:'stop'}]}));
+   res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({translation:'译文'+String.fromCodePoint(0x4e00+requests.length)+' '+user.text})},finish_reason:'stop'}]}));
   }catch{res.writeHead(400);res.end('{}');}});});
   await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});
   endpointA='http://127.0.0.1:'+server.address().port+'/a/v1';endpointB='http://127.0.0.1:'+server.address().port+'/b/v1';

@@ -172,6 +172,26 @@ Isolated journal preview readiness fixture.
    assert.equal(requests.filter(r=>r.text.includes('A journal template sentence reports a controlled synthetic result.')).length,1,'same ordinary prose retranslated across publisher classes');
    noMetadataRequests();
   });
+  await test('localized formatting, opaque box and damaged manuscript recovery in the installed Webview',async()=>{
+   const source='\\newcommand{\\rev}[1]{\\textcolor{red}{#1}}\n\\begin{document}\nA \\rev{wrapped result} with \\href{https://example.org/SECRET}{a link}.\n\n\\begin{mybox}[width=3cm]\nLocal preview only.\n\\end{mybox}\n\n\\section{Results}\nTailword remains.\n\\end{document}';
+   async function fixture(name,body){
+    const file=path.join(dest,name);
+    fs.writeFileSync(file,body,{flag:'wx'});
+    originalHashes.set(name,hash(file));
+    return open(name);
+   }
+   const start=requests.length;
+   const state=await fixture('local-wrappers.tex',source);
+   assert.ok(state.blocks.some(b=>b.editable&&b.source.includes('wrapped result')));
+   assert.ok(requests.slice(start).some(r=>r.text.includes('wrapped result')));
+   assert.ok(!requests.slice(start).some(r=>/SECRET|Local preview only|\\rev|\\textcolor/.test(r.text)));
+   await until(async()=>await evalW("return Array.from(d.querySelectorAll('.zh-text')).some(e=>visible(e)&&e.innerText.includes('Local preview only.'));"),'visible read-only box');
+   const count=requests.length;
+   const broken=await fixture('local-damaged.tex',source.replace('A ','Cost $x '));
+   assert.ok(broken.blocks.every(b=>!b.editable));
+   await until(async()=>await evalW("return Array.from(d.querySelectorAll('.zh-text')).some(e=>visible(e)&&e.innerText.includes('Tailword remains.'));"),'recovered tail');
+   assert.equal(requests.length,count);
+  });
   report.environment.requestCounts={total:requests.length,ordinaryShared:requests.filter(r=>r.text.includes('A journal template sentence reports a controlled synthetic result.')).length,metadataVisual:0};
   for(const [name,h] of originalHashes)assert.equal(hash(path.join(dest,name)),h,'source changed '+name);
   if(officialPath)assert.equal(hash(officialPath),officialSourceHash,'original official template changed');

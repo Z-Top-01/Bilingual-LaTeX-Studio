@@ -13,7 +13,7 @@ npm run check
 npm run build
 ```
 
-`npm run build` verifies the pinned math resources and matching base/package manifests. When modifying package metadata, update the base manifest and lockfile as needed.
+`npm run build` verifies the pinned math resources, matching base/package manifests, and the identity, version, and lock integrity metadata for every npm package actually bundled. Use `npm ci` to verify downloaded registry archive integrity; the build checks the installed package identities against that lock, not the original tarballs. A junction for the entire project `node_modules` tree is supported for read-only audit snapshots, but nested redirects or external imports are rejected rather than silently omitting the lock check. Production artifacts must use relative module labels, not machine-local dependency paths. When modifying package metadata, update the base manifest and lockfile as needed.
 
 ## Tests
 
@@ -52,6 +52,10 @@ To include the opt-in installed-browser PDF smoke test in the core suite, set ST
 ## Template and translation protocol compatibility regression
 
 The synthetic Wiley-like fixture covers locally grouped layout declarations, indentation, grouped figures and proofs, theorem-like content, and static math aliases without requiring a publisher class file or any private manuscript. Use BLS_WILEY_ONLY=1 with the isolated TEST-ONLY VSIX to run these end-to-end rendering and edit checks. Use BLS_REGIONS_ONLY=1 for the bounded typed-anchor region protocol tests against a loopback mock HTTP service. Use BLS_SEGMENT_RECOVERY_ONLY=1 for the previous segmented-response validation regressions. Run these suites before releasing parser, formula-rendering or protocol changes. They do not contact a real translation provider.
+
+## Cross-version restoration regression
+
+Build the isolated TEST-ONLY candidate with `npm run package:test`. Run `npm run test:upgrade -- <older-TEST-ONLY.vsix> <candidate-TEST-ONLY.vsix>` to exercise real isolated VS Code restart and draft/history restoration across parser versions. It uses synthetic documents, a local test service, separate user-data and extensions directories, and never uses your daily credentials or manuscript. Retain both stable older and candidate test packages; this is distinct from the formal release workflow.
 
 ## Public documentation screenshots
 
