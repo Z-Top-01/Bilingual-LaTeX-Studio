@@ -1,11 +1,13 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { parseSource,type SourceBlock } from './sourcemap';
+import { pathToFileURL,fileURLToPath } from 'node:url';
+import { parseSource,hashText,type SourceBlock } from './sourcemap';
+import { documentMacros,type DisplayMacros } from './macros';
+import { stripLatexComments } from './comment';
 
 export interface ProjectFile {path:string;uri:string;label:string;text:string;blocks:SourceBlock[]}
 export interface BibliographyFile {uri:string;text:string}
-export interface ProjectSnapshot {rootPath:string;entryPath:string;files:ProjectFile[];order:{uri:string;block:SourceBlock}[];bibFiles:BibliographyFile[];warnings:string[]}
+export interface ProjectSnapshot {rootPath:string;entryPath:string;files:ProjectFile[];order:{uri:string;block:SourceBlock}[];bibFiles:BibliographyFile[];warnings:string[];displayMacrosByUri?:Record<string,DisplayMacros>;preambleDependencies?:string[];/** Verified preamble-only URI identities; files stay available for academic metadata and manual access. */preambleOnly?:string[];/** Host-only bounded declaration evidence, never serialized to Webview/provider. */macroCompatibilityContext?:string;macroCompatibilityEvidence?:ReadonlyArray<{uri:string;hash:string}>}
 export interface ProjectOptions {readBuffer?:(absolutePath:string)=>string|undefined|Promise<string|undefined>}
 export interface LiteralCommand {name:string;start:number;end:number;value:string;groupDepth:number;envs:string[];conditional:boolean}
 const LITERAL=new Set(['verbatim','verbatim*','Verbatim','BVerbatim','LVerbatim','SaveVerbatim','lstlisting','minted','alltt','comment']);
@@ -25,7 +27,7 @@ function group(s:string,p:number,open='{',close='}'):number|undefined{
 }
 /** Static ordinary-TeX lexical index, not TeX expansion. Discard comments and literal
  * environments; report conditional tokens as untrusted and preserve UTF-16 offsets. */
-export function literalCommands(s:string,names:ReadonlySet<string>):LiteralCommand[]{
+export function literalCommands(s:string,names:ReadonlySet<string>,documentStarts?:number[]):LiteralCommand[]{
  const out:LiteralCommand[]=[];let depth=0,conditional=0;const envs:string[]=[];
  for(let i=0;i<s.length;){
   if(s[i]==='%'){i=lineEnd(s,i);continue;}
@@ -48,7 +50,7 @@ export function literalCommands(s:string,names:ReadonlySet<string>):LiteralComma
     while(j>=0&&s.slice(Math.max(s.lastIndexOf('\n',j-1),s.lastIndexOf('\r',j-1))+1,j).trim())j=s.indexOf(marker,j+marker.length);
     i=j<0?s.length:j+marker.length;continue;
    }
-   if(name==='begin'){if(envs.length>=128)break;envs.push(env);}else if(envs.at(-1)===env)envs.pop();else {if(envs.length>=128)break;envs.push('unbalanced');}
+   if(name==='begin'){if(env==='document'&&depth===0&&conditional===0&&!envs.length)documentStarts?.push(start);if(envs.length>=128)break;envs.push(env);}else if(envs.at(-1)===env)envs.pop();else {if(envs.length>=128)break;envs.push('unbalanced');}
    i=q;continue;
   }
   if(!names.has(name))continue;
@@ -67,11 +69,11 @@ function identity(p:string){return process.platform==='win32'?p.toLowerCase():p;
 function allowed(cmd:LiteralCommand){return !cmd.conditional&&cmd.groupDepth===0&&cmd.envs.every(x=>x==='document');}
 export async function loadProject(entryPath:string,rootPath:string,options:ProjectOptions={}):Promise<ProjectSnapshot>{
  const root=await fs.realpath(rootPath),entry=await fs.realpath(entryPath);if(!inside(root,entry)||path.extname(entry).toLowerCase()!=='.tex')throw new Error('Project entry must be a local .tex file inside the selected root');
- const files:ProjectFile[]=[],order:ProjectSnapshot['order']=[],bibFiles:BibliographyFile[]=[],warnings:string[]=[];let total=0,resolves=0;
- const warn=(message:string)=>{if(warnings.length<256)warnings.push(message);};const seen=new Set<string>(),active=new Set<string>(),seenBib=new Set<string>();const projectDir=path.dirname(entry);
- async function read(file:string):Promise<string>{
-  const provided=await options.readBuffer?.(file);if(provided!==undefined){const n=Buffer.byteLength(provided,'utf8');if(n>MAX_FILE_BYTES||total+n>MAX_TOTAL_BYTES)throw new Error('file size limit');total+=n;return provided;}
-  const fd=await fs.open(file,'r');try{if(!(await fd.stat()).isFile())throw new Error('not a regular file');const b=Buffer.alloc(MAX_FILE_BYTES+1);let n=0;while(n<b.length){const r=await fd.read(b,n,b.length-n,n);if(!r.bytesRead)break;n+=r.bytesRead;}if(n>MAX_FILE_BYTES||total+n>MAX_TOTAL_BYTES)throw new Error('file size limit');total+=n;return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b.subarray(0,n));}finally{await fd.close();}
+ const reads=new Map<string,string>();const files:ProjectFile[]=[],phaseOrder:Array<ProjectSnapshot['order'][number]&{phase:'body'|'preamble'}>=[],bibFiles:BibliographyFile[]=[],warnings:string[]=[];let total=0,resolves=0;
+ const warn=(message:string)=>{if(warnings.length<256)warnings.push(message);};const seen=new Set<string>(),active=new Set<string>(),seenBib=new Set<string>(),fileIndex=new Map<string,ProjectFile>(),preambleReach=new Set<string>(),bodyReach=new Set<string>();const projectDir=path.dirname(entry);
+ async function read(file:string):Promise<string>{ const key=identity(file),prior=reads.get(key);if(prior!==undefined)return prior;
+  const provided=await options.readBuffer?.(file);if(provided!==undefined){const n=Buffer.byteLength(provided,'utf8');if(n>MAX_FILE_BYTES||total+n>MAX_TOTAL_BYTES)throw new Error('file size limit');total+=n;reads.set(key,provided);return provided;}
+  const fd=await fs.open(file,'r');try{if(!(await fd.stat()).isFile())throw new Error('not a regular file');const b=Buffer.alloc(MAX_FILE_BYTES+1);let n=0;while(n<b.length){const r=await fd.read(b,n,b.length-n,n);if(!r.bytesRead)break;n+=r.bytesRead;}if(n>MAX_FILE_BYTES||total+n>MAX_TOTAL_BYTES)throw new Error('file size limit');total+=n;const result=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b.subarray(0,n));reads.set(key,result);return result;}finally{await fd.close();}
  }
  async function resolve(from:string,value:string,ext:string):Promise<string|undefined>{
   if(++resolves>MAX_RESOLVES){warn('Project path resolution limit reached');return;}
@@ -84,14 +86,30 @@ export async function loadProject(entryPath:string,rootPath:string,options:Proje
   if(escaped)warn('External include/bibliography path rejected');if(found.size>1){warn('Ambiguous root-relative and child-relative path: '+literal);return;}
   if(!found.size){if(!escaped)warn('Missing local include/bibliography: '+literal);return;}return [...found.values()][0];
  }
- async function visit(file:string,depth:number):Promise<void>{
-  const key=identity(file);if(active.has(key)){warn('Circular include skipped: '+path.relative(root,file));return;}
-  if(seen.has(key)){warn('Repeated include skipped: '+path.relative(root,file));return;}
-  if(depth>MAX_DEPTH||files.length>=MAX_FILES){warn('Project file/depth limit reached');return;}seen.add(key);active.add(key);
+ async function visit(file:string,depth:number,phase:'body'|'preamble'):Promise<void>{
+  const key=identity(file),phaseKey=phase+':'+key;
+  if(active.has(key)){warn('Circular include skipped: '+path.relative(root,file));return;}
+  if(seen.has(phaseKey)){warn('Repeated include skipped: '+path.relative(root,file));return;}
+  if(depth>MAX_DEPTH||!fileIndex.has(key)&&files.length>=MAX_FILES){warn('Project file/depth limit reached');return;}seen.add(phaseKey);active.add(key);
   try{
-   let text:string;try{text=await read(file);}catch{warn('Cannot read bounded UTF-8 source: '+path.relative(root,file));return;}
-   const uri=pathToFileURL(file).href;let blocks:SourceBlock[];try{blocks=parseSource(text,uri);}catch{warn('Unparseable source skipped: '+path.relative(root,file));return;}files.push({path:file,uri,label:path.relative(root,file).split(path.sep).join('/'),text,blocks});
-   const cmds=literalCommands(text,new Set([...INCLUDE,...BIB,'includeonly']));if(cmds.length>=MAX_SCANNED_COMMANDS)warn('Project command scan limit reached');const includes=cmds.filter(c=>INCLUDE.has(c.name));
+   let indexed=fileIndex.get(key);
+   if(!indexed){
+    let text:string;try{text=await read(file);}catch{warn('Cannot read bounded UTF-8 source: '+path.relative(root,file));return;}
+    const uri=pathToFileURL(file).href;let blocks:SourceBlock[];try{blocks=parseSource(text,uri);}catch{warn('Unparseable source skipped: '+path.relative(root,file));return;}
+    indexed={path:file,uri,label:path.relative(root,file).split(path.sep).join('/'),text,blocks};files.push(indexed);fileIndex.set(key,indexed);
+   }
+   const {uri,text,blocks}=indexed;(phase==='body'?bodyReach:preambleReach).add(uri);
+   const documentStarts:number[]=[],cmds=literalCommands(text,new Set([...INCLUDE,...BIB,'includeonly']),documentStarts);
+   if(cmds.length>=MAX_SCANNED_COMMANDS)warn('Project command scan limit reached');const includes=cmds.filter(c=>INCLUDE.has(c.name));
+   function includePhase(cmd:LiteralCommand):'body'|'preamble'|undefined{
+    if(phase==='preamble')return 'preamble';
+    if(documentStarts.length===0)return cmd.envs.includes('document')?undefined:'body';
+    if(documentStarts.length!==1)return undefined;
+    if(cmd.start<documentStarts[0])return 'preamble';
+    // Post-document and otherwise ambiguous invocations are never reading
+    // includes. Only a lexical document environment is body evidence.
+    return cmd.envs.includes('document')?'body':undefined;
+   }
    // Use whole canonical parser block at the include location, never synthesize unsafe
    // writable blocks. Inline/macro/conditional includes remain source-only with an explicit warning.
    let ci=0;
@@ -100,9 +118,14 @@ export async function loadProject(entryPath:string,rootPath:string,options:Proje
     const candidates:LiteralCommand[]=[];while(ci<includes.length&&includes[ci].start<block.end)candidates.push(includes[ci++]);
     const cmd=candidates.length===1?candidates[0]:undefined;
     const pure=cmd&&allowed(cmd)&&!text.slice(block.start,cmd.start).trim()&&!text.slice(cmd.end,block.end).trim();
-    if(pure&&cmd){const target=await resolve(file,cmd.value,'.tex');if(target)await visit(target,depth+1);continue;}
-    if(candidates.length)warn('Unsupported inline, conditional or grouped include; not expanded');
-    order.push({uri,block});
+    if(pure&&cmd){const childPhase=includePhase(cmd);if(!childPhase){warn('Non-reading include skipped');continue;}const target=await resolve(file,cmd.value,'.tex');if(target)await visit(target,depth+1,childPhase);continue;}
+    // A verified literal preamble input may share a large hidden declaration
+    // block with documentclass/usepackage. Index it in the preamble phase,
+    // not as ordinary reading; body inline inputs remain unsupported.
+    const preambleInputs=candidates.filter(c=>allowed(c)&&c.name==='input'&&includePhase(c)==='preamble');
+    for(const c of preambleInputs){const target=await resolve(file,c.value,'.tex');if(target)await visit(target,depth+1,'preamble');}
+    if(candidates.length!==preambleInputs.length)warn('Unsupported inline, conditional or grouped include; not expanded');
+    phaseOrder.push({uri,block,phase});
    }
    if(ci<includes.length)warn('Unmapped include location; not expanded');
    for(const cmd of cmds){
@@ -116,5 +139,63 @@ export async function loadProject(entryPath:string,rootPath:string,options:Proje
    }
   }finally{active.delete(key);}
  }
- await visit(entry,0);return {rootPath:root,entryPath:entry,files,order,bibFiles,warnings:[...new Set(warnings)]};
+ await visit(entry,0,'body');
+ // Separately bounded display projection; never feed expanded definitions into
+ // parsing, source identity, translation cache or writeback.
+ const displayMacrosByUri:Record<string,DisplayMacros>=Object.create(null),dependencies=new Set<string>();
+ let macroCompatibilityContext:string|undefined,macroCompatibilityEvidence:ProjectSnapshot['macroCompatibilityEvidence'];
+ const rootFile=files.find(f=>identity(f.path)===identity(entry));
+ const docMarker=(text:string)=>{const starts:number[]=[];literalCommands(text,new Set(),starts);return starts.length===1?{index:starts[0]}:undefined;};
+ const expandedSeen=new Set<string>();let expandedBytes=0;
+ async function expandPreamble(from:string,text:string,depth:number):Promise<string|undefined>{
+  if(depth>MAX_DEPTH||expandedSeen.size>=MAX_FILES)return undefined;
+  const clean=stripLatexComments(text);
+  expandedBytes+=Buffer.byteLength(clean,'utf8');if(expandedBytes>MAX_TOTAL_BYTES)return undefined;
+  const cmds=literalCommands(clean,INCLUDE);
+  if([...clean.matchAll(/\\(?:input|include|subfile|subfileinclude)(?![A-Za-z@])/gu)].length!==cmds.length)return undefined;
+  let out='',pos=0;
+  for(const cmd of cmds){
+   if(!allowed(cmd)||cmd.envs.length||cmd.name!=='input')return undefined;
+   const target=await resolve(from,cmd.value,'.tex');if(!target)return undefined;
+   const key=identity(target);if(expandedSeen.has(key))return undefined;
+   expandedSeen.add(key);dependencies.add(pathToFileURL(target).href);
+   let child:string;try{child=await read(target);}catch{return undefined;}
+   if(docMarker(stripLatexComments(child)))return undefined;
+   const body=await expandPreamble(target,child,depth+1);if(body===undefined)return undefined;
+   out+=clean.slice(pos,cmd.start)+'\n'+body+'\n';pos=cmd.end;
+  }
+  return out+clean.slice(pos);
+ }
+ if(rootFile){
+  const clean=stripLatexComments(rootFile.text),marker=docMarker(clean);
+  if(marker){
+   expandedSeen.add(identity(entry));
+   const preamble=await expandPreamble(entry,clean.slice(0,marker.index),0);
+   if(preamble!==undefined){
+    const rootBody=clean.slice(marker.index);
+    const children=files.filter(f=>f!==rootFile&&(!dependencies.has(f.uri)||bodyReach.has(f.uri))&&!docMarker(stripLatexComments(f.text)));
+    // A later/local redeclaration in any known body could affect another
+    // child through TeX input order. Conservatively suppress it globally.
+    // One bounded registry pass also avoids rescanning the root per child.
+    const combined=preamble+'\n'+rootBody+'\n'+children.map(f=>f.text).join('\n');
+    const bounded=Buffer.byteLength(combined,'utf8')<=MAX_TOTAL_BYTES;
+    const registry=bounded?documentMacros(combined):Object.freeze({});
+    if(bounded){
+     macroCompatibilityContext=combined;
+     const evidence=new Map<string,string>();
+     for(const f of [rootFile,...children])evidence.set(f.uri,hashText(f.text));
+     for(const uri of dependencies){const raw=reads.get(identity(fileURLToPath(uri)));if(raw===undefined){macroCompatibilityContext=undefined;break;}evidence.set(uri,hashText(raw));}
+     if(macroCompatibilityContext!==undefined)macroCompatibilityEvidence=Object.freeze([...evidence].map(([uri,hash])=>({uri,hash})));
+    }
+    displayMacrosByUri[rootFile.uri]=registry;
+    for(const f of children)displayMacrosByUri[f.uri]=registry;
+   }
+  }
+ }
+  // Keep preamble-only files indexed so exact academic metadata and
+ // declaration evidence remain accessible. Dual-use files appear only at
+ // their body reading position; the host constrains automatic preamble read.
+ const preambleOnly=[...new Set([...preambleReach,...dependencies])].filter(uri=>!bodyReach.has(uri));
+ const order=phaseOrder.filter(o=>o.phase==='body'||!bodyReach.has(o.uri)).map(({uri,block})=>({uri,block}));
+ return {rootPath:root,entryPath:entry,files,order,bibFiles,warnings:[...new Set(warnings)],displayMacrosByUri,preambleDependencies:[...dependencies],preambleOnly,macroCompatibilityContext,macroCompatibilityEvidence};
 }

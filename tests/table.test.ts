@@ -71,12 +71,14 @@ test("invalid structure does not invent a table; malformed row/unsupported colum
  for(const t of [
   "\\begin{tabular}{lc}\nOne cell \\\\\n\\end{tabular}",
   "\\begin{tabular}{Q}\nA\\\\\n\\end{tabular}",
-  "\\begin{longtable}{lc}\nA&B\\\\\\endfirsthead\nC&D\\\\\n\\end{longtable}",
-  "\\begin{tabular}{lc}\\multirow{2}{*}{A}&B\\\\X&C\\\\\\end{tabular}"
+  "\\begin{longtable}{lc}\nA&B\\\\\\endfirsthead\nC&D\\\\\n\\end{longtable}"
  ]){
   const v=view(t);assert.ok(v.reason,t);assert.equal(v.rows.length,0);
   assert.throws(()=>change(t,"r1c1","other"),/Unsafe table edit/);
  }
+ const overlap="\\begin{tabular}{lc}\\multirow{2}{*}{A}&B\\\\X&C\\\\\\end{tabular}";
+ const retained=view(overlap);assert.match(retained.reason!,/跨行结构冲突/);assert.deepEqual(retained.rows.map(r=>r.cells.map(c=>c.tex)),[["A","B"],["X","C"]]);assert.ok(retained.rows.every(r=>r.cells.every(c=>!c.editable)));
+ assert.throws(()=>change(overlap,"r1c1","other"),/Unsafe table edit/);
 });
 test("row/column/label/IO/unknown/unsafe macros rejected, stale or forged blocks denied",
  ()=>{

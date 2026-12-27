@@ -93,3 +93,18 @@ settings.local.*
 Thumbs.db
 desktop.ini
 .idea/
+
+# User-local neutral regression documents, not bundled in public releases.
+/examples/local-regression/
+**/smart-macro-consent-v1/
+**/smart-macro-display-v1/
+
+# Local-only regression fixture derived from a private document. Never publish.
+/tests/integration/generic-stress-translation.cjs
+
+# Additional persistent private journals and consent records.
+**/macro-compatibility-v1/
+**/macro-edit-drafts-v1/
+**/macro-target-corrections-v1/
+**/manual-translation-journal-v1/
+**/endpoint-consent-v1.json

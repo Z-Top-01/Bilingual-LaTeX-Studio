@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseSource,modelText } from "../src/core/sourcemap";
-import { documentMacros,projectDisplayMacros } from "../src/core/macros";
+import { documentMacros,projectDisplayMacros,oneArgMathTemplate } from "../src/core/macros";
 import { algorithmViews } from "../src/core/algorithm";
 import { validateRevision } from "../src/core/safety";
 const doc=(preamble:string,body:string)=>preamble+"\r\n\\begin{document}\r\n"+body+"\r\n\\end{document}";
@@ -27,7 +27,7 @@ test("generic static literal aliases safe; unknown, argument, repeated, recursio
  assert.equal(projectDisplayMacros("\\UnitName",m,true),"\\mathrm{cycles}");
  assert.ok(parse(good).some(x=>x.editable));
  for(const bad of [
- "\\newcommand{\\foo}[1]{#1}","\\newcommand{\\foo}{\\foo}","\\newcommand{\\foo}{\\textup{\\input{private}}}",
+ "\\newcommand{\\foo}{\\foo}","\\newcommand{\\foo}{\\textup{\\input{private}}}",
  "\\newcommand{\\foo}{\\url{https://example.invalid}}","\\newcommand{\\foo}{https://example.invalid}",
  "\\newcommand{\\foo}{\\textup{Good}}\n\\renewcommand{\\foo}{Bad}",
  "\\newcommand{\\foo}{Good}\n\\DeclareMathOperator{\\foo}{later}",
@@ -116,3 +116,252 @@ test("paired accessibility metadata is display-only, including aligned and no al
  ])assert.equal(projectAccessibilityMath(malformed),malformed);
 });
 
+
+test("declared unary math aliases are display-only, support nested arguments and bounded aliases",()=>{
+ const source=doc([
+  "\\newcommand{\\ve}[1]{\\bm{#1}}",
+  "\\newcommand{\\wv}[1]{\\widehat{\\ve{#1}}}",
+  "\\DeclareRobustCommand{\\fmt}[1]{\\mathbf{\\tilde{#1}}}",
+  "\\DeclareMathOperator{\\diag}{diag}",
+  "\\newcommand{\\rankop}{\\operatorname{rank}}"
+ ].join("\n"),"A formula $\\wv{A_{i}}+\\ve x+\\diag(A)$ stays locked.");
+ const m=documentMacros(source);
+ assert.equal(m["ve#1"],"{\\boldsymbol{#1}}");assert.ok(!Object.hasOwn(m,"ve"));
+ assert.equal(m["wv#1"],"{\\widehat{{\\boldsymbol{#1}}}}");
+ assert.equal(m["fmt#1"],"{\\mathbf{\\tilde{#1}}}");
+ assert.equal(m["diag#0"],"{\\operatorname{diag}}");assert.equal(m["rankop#0"],"{\\operatorname{rank}}");
+ assert.equal(projectDisplayMacros("\\ve{A_{i}}+\\ve x+\\ve\\alpha",m,true),"{\\boldsymbol{A_{i}}}+{\\boldsymbol{x}}+{\\boldsymbol{\\alpha}}");
+ assert.equal(projectDisplayMacros("\\wv{\\ve{x}}",m,true),"{\\widehat{{\\boldsymbol{{\\boldsymbol{x}}}}}}");
+ assert.equal(projectDisplayMacros("\\ve{\\frac{x}{y}}",m,true),"{\\boldsymbol{\\frac{x}{y}}}");
+ assert.equal(projectDisplayMacros("\\diag(A)+\\rankop{}",m,true),"{\\operatorname{diag}}(A)+{\\operatorname{rank}}");
+ assert.equal(projectDisplayMacros("\\ve{x}",m,false),"\\ve{x}");
+ assert.equal(projectDisplayMacros("\\ve",m,true),"\\ve");
+ assert.equal(projectDisplayMacros("\\ve\\frac{x}{y}",m,true),"\\ve\\frac{x}{y}");
+ assert.equal(projectDisplayMacros("\\unknown{x}",m,true),"\\unknown{x}");
+ const block=parse(source).find(b=>b.editable)!;
+ const old=parse(source.replace("\\newcommand{\\ve}[1]{\\bm{#1}}","% disabled alias")).find(b=>b.editable)!;
+ assert.equal(modelText(block),modelText(old));
+ assert.deepEqual(block.atoms.map(a=>[a.id,a.kind,a.text]),old.atoms.map(a=>[a.id,a.kind,a.text]));
+ assert.ok(block.atoms.some(a=>a.kind==="math"&&a.text.includes("\\wv")));
+});
+test("unary display aliases reject active bodies, unsupported arity, cycles and redefinitions",()=>{
+ for(const preamble of [
+  "\\newcommand{\\ve}[1]{\\input{#1}}",
+  "\\newcommand{\\ve}[1]{\\boldsymbol{#1}#1}",
+  "\\newcommand{\\ve}[1]{\\boldsymbol{#2}}",
+  "\\newcommand{\\ve}[2]{\\boldsymbol{#1}}",
+  "\\newcommand{\\ve}[1][x]{\\boldsymbol{#1}}",
+  "\\newcommand{\\ve}[1]{\\ve{#1}}",
+  "\\newcommand{\\ve}[1]{\\wv{#1}}\n\\newcommand{\\wv}[1]{\\ve{#1}}",
+  "\\newcommand{\\ve}[1]{\\bm{#1}}\n\\renewcommand{\\bm}[1]{#1}",
+  "\\newcommand{\\ve}[1]{\\boldsymbol{#1}}\n\\RenewCommandCopy{\\ve}{\\relax}",
+  "\\newcommand{\\ve}[1]{\\boldsymbol{#1}}\n\\expandafter\\def\\csname ve\\endcsname#1{}",
+  "\\newcommand{\\ve}[1]{\\boldsymbol{#1}}\n\\renewcommand{\\ve}[1]{#1}",
+  "\\newcommand{\\ve}[1]{\\BeginAccSupp{method=hex,unicode,ActualText=0041}\\mathbf{#1}\\EndAccSupp{}}",
+  "% \\newcommand{\\ve}[1]{\\boldsymbol{#1}}"
+ ]){
+  const m=documentMacros(doc(preamble,"$\\ve{x}$"));
+  assert.ok(!Object.hasOwn(m,"ve#1"),preamble);
+  assert.equal(projectDisplayMacros("\\ve{x}",m,true),"\\ve{x}");
+ }
+ assert.equal(projectDisplayMacros("\\ve{x}",{"ve#1":"{\\input{#1}}"},true),"\\ve{x}");
+ assert.equal(projectDisplayMacros("\\diag",{"diag#0":"{\\operatorname{\\input{x}}}"},true),"\\diag");
+ assert.equal(projectDisplayMacros("\\diag",documentMacros(doc("","$\\diag$")),true),"\\diag");
+});
+
+
+test("literal unary declaration variants normalize only safe undelimited math definitions",()=>{
+ for(const pre of [
+  "\\renewcommand{\\ve}[1]{\\boldsymbol{#1}}",
+  "\\newcommand\\ve[1]{\\boldsymbol{#1}}",
+  "\\def\\ve#1{\\boldsymbol{#1}}",
+  "\\newcommand{\\ve}[1]{\\ensuremath{\\boldsymbol{#1}}}",
+  "\\def\\ve #1{\\ensuremath{\\bm{#1}}}"
+ ]){
+  const m=documentMacros(doc(pre,"$\\ve{x}$"));
+  assert.equal(m["ve#1"],"{\\boldsymbol{#1}}",pre);
+  assert.equal(projectDisplayMacros("\\ve{x}",m,true),"{\\boldsymbol{x}}",pre);
+ }
+ for(const pre of [
+  "\\def\\ve#1,{\\boldsymbol{#1}}",
+  "\\def\\ve#1 {\\boldsymbol{#1}}",
+  "\\def\\ve#1#2{\\boldsymbol{#1}}",
+  "\\gdef\\ve#1{\\boldsymbol{#1}}",
+  "\\edef\\ve#1{\\boldsymbol{#1}}",
+  "\\xdef\\ve#1{\\boldsymbol{#1}}",
+  "\\newcommand\\ve[1][x]{\\boldsymbol{#1}}",
+  "\\newcommand\\ve[2]{\\boldsymbol{#1}}",
+  "\\def\\ve#1{\\boldsymbol{#1}}\n\\renewcommand{\\ve}[1]{\\bm{#1}}",
+  "\\newcommand{\\ve}[1]{\\ensuremath{\\boldsymbol{#1}}}\n\\renewcommand{\\ensuremath}[1]{#1}",
+  "\\newcommand{\\ve}[1]{\\ensuremath{\\boldsymbol{#1}}\\input{bad}}"
+ ]){
+  const m=documentMacros(doc(pre,"$\\ve{x}$"));
+  assert.ok(!Object.hasOwn(m,"ve#1"),pre);
+ }
+});
+
+
+test("mixed-arity graph adds only math-only zero aliases and retains legacy bare values",()=>{
+ const pre=[
+  "\\newcommand{\\fmt}[1]{\\boldsymbol{#1}}",
+  "\\newcommand{\\accentalias}{\\dot{\\fmt{x}}}",
+  "\\newcommand{\\doublealias}{\\vec{\\accentalias}}",
+  "\\newcommand{\\mix}[1]{\\widehat{\\doublealias+\\fmt{#1}}}",
+  "\\newcommand{\\legacy}{\\mathbf{A}}",
+  "\\newcommand{\\LabelName}{\\textup{Static label}}"
+ ].join("\n");
+ const source=doc(pre,"A formula $\\accentalias+\\doublealias+\\mix{y}+\\legacy$ stays locked.");
+ const m=documentMacros(source);
+ assert.equal(m["fmt#1"],"{\\boldsymbol{#1}}");
+ assert.equal(m["accentalias#0"],"{\\dot{{\\boldsymbol{x}}}}");
+ assert.equal(m["doublealias#0"],"{\\vec{{\\dot{{\\boldsymbol{x}}}}}}");
+ assert.ok(m["mix#1"]?.includes("{#1}"));
+ assert.equal(m.legacy,"{\\mathbf{A}}");assert.equal(m.LabelName,"Static label");
+ assert.ok(!Object.hasOwn(m,"accentalias")&&!Object.hasOwn(m,"doublealias")&&!Object.hasOwn(m,"legacy#0"));
+ assert.equal(projectDisplayMacros("\\accentalias+\\doublealias",m,true),m["accentalias#0"]+"+"+m["doublealias#0"]);
+ assert.equal(projectDisplayMacros("\\accentalias",m,false),"\\accentalias");
+ const b=parse(source).find(b=>b.editable)!;
+ const old=parse(source.replace("\\newcommand{\\fmt}[1]{\\boldsymbol{#1}}","% disabled alias")).find(b=>b.editable)!;
+ assert.equal(modelText(b),modelText(old));
+ assert.deepEqual(b.atoms.map(a=>[a.id,a.kind,a.text]),old.atoms.map(a=>[a.id,a.kind,a.text]));
+ assert.ok(!parse(doc(pre,"A \\accentalias{} outside math.")).some(b=>b.editable));
+});
+
+test("literal newif flag declaration does not evaluate conditions or unlock earlier bare prose aliases",()=>{
+ const pre=[
+  "\\newif\\ifshowfigure",
+  "\\showfigurefalse",
+  "\\newcommand{\\placeholder}{\\ifshowfigure x\\else y\\fi}",
+  "\\newcommand{\\fmt}[1]{\\boldsymbol{#1}}",
+  "\\newcommand{\\accentalias}{\\dot{\\fmt{x}}}",
+  "\\newcommand{\\legacy}{\\mathbf{A}}",
+  "\\DeclareMathOperator{\\rankop}{rank}"
+ ].join("\n");
+ const m=documentMacros(doc(pre,"$\\accentalias+\\legacy+\\rankop(A)$"));
+ assert.deepEqual(Object.keys(m).sort(),["accentalias#0","fmt#1","legacy#0","rankop#0"].sort());
+ assert.equal(m["legacy#0"],"{\\mathbf{A}}");
+ assert.equal(projectDisplayMacros("\\legacy",m,false),"\\legacy");
+ assert.ok(!parse(doc(pre,"A \\legacy{} prose alias.")).some(b=>b.editable));
+ for(const bad of [
+  "\\ifshowfigure\n\\newcommand{\\other}{x}\n\\fi",
+  "\\iftrue\n\\newcommand{\\other}{x}\n\\fi",
+  "\\begingroup\n\\newcommand{\\other}{x}\n\\endgroup",
+  "\\renewcommand{\\showfigurefalse}{\\relax}",
+  "\\newcommand{\\ifshowfigure}{\\relax}",
+  "\\newif\\ifshowfigure",
+  "\\newif\\iftrue",
+  "\\newcommand{\\wrapper}{\\newif\\ifnested}",
+  "\\renewcommand{\\newif}[1]{#1}",
+  "\\expandafter\\def\\csname fmt\\endcsname#1{#1}"
+ ]){
+  const macros=documentMacros(doc(pre+"\n"+bad,"$\\fmt{x}$"));
+  assert.ok(!Object.hasOwn(macros,"fmt#1")&&!Object.hasOwn(macros,"accentalias#0"),bad);
+ }
+});
+
+test("new mixed zero and unary graph does not follow unverified transitive aliases",()=>{
+ const fmt="\\newcommand{\\fmt}[1]{\\boldsymbol{#1}}";
+ const zero="\\newcommand{\\accentalias}{\\dot{\\fmt{x}}}";
+ for(const pre of [
+  zero,
+  fmt+"\n"+zero+"\n\\renewcommand{\\fmt}[1]{#1}",
+  fmt+"\n"+zero+"\n\\RenewCommandCopy{\\fmt}{\\relax}",
+  fmt+"\n"+zero+"\n\\renewcommand{\\dot}[1]{#1}",
+  fmt+"\n"+zero+"\n\\newcommand{\\accentalias}{x}",
+  "\\newcommand{\\fmt}[1]{\\widehat{\\accentalias+#1}}\n"+zero,
+  "\\newcommand{\\fmt}[1]{\\boldsymbol{#1}}\\n\\newcommand{\\accentalias}{\\fmt{\\input{private}}}".replace("\\n","\n"),
+  fmt+"\n\\newcommand{\\accentalias}{\\fmt}",
+  fmt+"\n\\newcommand{\\accentalias}{\\fmt{x}}\\n\\newcommand{\\accentalias}{\\fmt{y}}".replace("\\n","\n"),
+  "\\newcommand{\\legacy}{\\boldsymbol{x}}\n\\RenewCommandCopy{\\legacy}{\\relax}\n"+fmt+"\n\\newcommand{\\accentalias}{\\fmt{\\legacy}}",
+  "\\newcommand{\\legacy}{\\boldsymbol{x}}\n\\renewcommand{\\boldsymbol}[1]{#1}\n"+fmt+"\n\\newcommand{\\accentalias}{\\fmt{\\legacy}}"
+ ]){
+  const m=documentMacros(doc(pre,"$\\accentalias$"));
+  assert.ok(!Object.hasOwn(m,"accentalias#0"),pre);
+ }
+ for(const forged of ["{\\input{x}}","{\\boldsymbol{#1}}","{\\unknown{x}}","{\\operatorname{\\input{x}}}"]){
+  assert.equal(projectDisplayMacros("\\accentalias",{"accentalias#0":forged},true),"\\accentalias");
+ }
+});
+
+
+test("advanced static display signatures preserve finite mathematical branches and old source identity",()=>{
+ const pre=String.raw`\newcommand{\ve}[1]{\boldsymbol{#1}}
+\newcommand{\normx}[2][2]{\left\lVert #2\right\rVert_{#1}}
+\newcommand{\nested}[1]{\normx[\infty]{\ve{#1}}}
+\newcommand{\triple}[3]{\frac{#1+#2}{#3}}
+\newcommand{\unitx}[2]{#1\,\mathrm{#2}}
+\newcommand{\eqtagx}[1]{\tag{#1}}
+\newcommand{\highlight}[1]{\colorbox{yellow!25}{$\displaystyle #1$}}
+\NewDocumentCommand{\seq}{s O{n} m}{\IfBooleanTF{#1}{\left(#3_{#2}\right)_{#2\geq 1}}{(#3_{#2})_{#2\geq 1}}}
+\NewDocumentCommand{\given}{m m}{#1\,\mid\,#2}
+\NewDocumentCommand{\optional}{m o}{#1\IfValueT{#2}{+#2}}
+\NewDocumentCommand{\paren}{d() m}{#2\IfValueT{#1}{+#1}}
+\NewDocumentCommand{\defaultparen}{D(){x} m}{#1+#2}
+\DeclarePairedDelimiter{\absx}{\lvert}{\rvert}
+\def\rawvec#1{\boldsymbol{#1}}
+\let\aliasvec\rawvec
+\def\delimited#1/#2;{\frac{#1}{#2}}`;
+ const m=documentMacros(doc(pre,"$x$"));
+ const pairs=[
+  [String.raw`\normx{x}`,/\\rVert_\{\{2\}\}/],
+  [String.raw`\nested{x}`,/\\boldsymbol.*\\infty/],
+  [String.raw`\triple{a}{b}{c}`,/\\frac/],
+  [String.raw`\seq{x}`,/\(\{x\}_\{\{n\}\}\)/],
+  [String.raw`\seq*[i]{x}`,/\\left.*\{i\}/],
+  [String.raw`\given{a}{b}`,/\\mid/],
+  [String.raw`\optional{x}`,/\{x\}/],
+  [String.raw`\optional{x}[y]`,/\+\{y\}/],
+  [String.raw`\paren(y){x}`,/\+\{y\}/],
+  [String.raw`\defaultparen{y}`,/\{x\}\+\{y\}/],
+  [String.raw`\absx[\big]{x}`,/\\bigl\\lvert/],
+  [String.raw`\absx*{x}`,/\\left\\lvert/],
+  [String.raw`\aliasvec{x}`,/\\boldsymbol/],
+  [String.raw`\delimited a/b;`,/\\frac/],
+  [String.raw`\unitx{3}{ms}`,/\\mathrm/],
+  [String.raw`\eqtagx{A1}`,/\\tag\{A1\}/],
+  [String.raw`\highlight{x+1}`,/\\displaystyle/]
+ ] as const;
+ for(const [raw,expect] of pairs){const rendered=projectDisplayMacros(raw,m,true);assert.notEqual(rendered,raw,raw);assert.match(rendered,expect,raw);}
+ for(const raw of [String.raw`\absx[\input]{x}`,String.raw`\normx{\write{x}}`,String.raw`\eqtagx{\input{x}}`,String.raw`\seq*[i]`])assert.equal(projectDisplayMacros(raw,m,true),raw);
+ assert.equal(projectDisplayMacros(String.raw`\normx{x}`,m,false),String.raw`\normx{x}`);
+ assert.ok(!oneArgMathTemplate(m,"normx"));
+});
+
+test("advanced templates remain conservative on generated names, expansion-time definitions, forward aliases and forged unsafe rules",()=>{
+ for(const pre of [
+  String.raw`\newcommand{\danger}[2]{\input{#1}#2}`,
+  String.raw`\newcommand{\danger}[2]{\frac{#1}{#2}}\renewcommand{\frac}[2]{#1}`,
+  String.raw`\edef\danger#1/#2;{\frac{#1}{#2}}`,
+  String.raw`\newcommand{\danger}[2]{\danger{#1}{#2}}`,
+  String.raw`\newcommand{\danger}[2]{\frac{#1}{#2}}
+\renewcommand{\danger}[2]{#1+#2}`,
+  String.raw`\let\danger\future
+\newcommand{\future}[1]{\boldsymbol{#1}}`
+ ]){
+  const m=documentMacros(doc(pre,"$x$"));assert.ok(!Object.keys(m).some(k=>k.startsWith("danger#")),pre);
+ }
+ const forged={"danger#spec":JSON.stringify({args:[{k:"m"}],body:String.raw`\input{#1}`})};
+ assert.equal(projectDisplayMacros(String.raw`\danger{x}`,forged,true),String.raw`\danger{x}`);
+});
+
+test("comment-offset alignment preserves advanced declarations and exact math-only identity",()=>{
+ const pre=String.raw`\documentclass{article}
+% A sufficiently long comment before declarations, intentionally shifted in legacy scanner.
+\newcommand{\RR}{\mathbb{R}}
+\DeclareMathOperator*{\argmin}{arg\,min}
+% additional line before highlight
+\newcommand{\highlight}[1]{\colorbox{yellow!25}{$\displaystyle #1$}}
+\newcommand{\opaque}[1]{#1}
+\NewDocumentCommand{\given}{m m}{#1\,\mid\,#2}`;
+ const m=documentMacros(doc(pre,"$x$"));
+ assert.ok(Object.hasOwn(m,"highlight#spec"));assert.ok(Object.hasOwn(m,"given#spec"));assert.ok(Object.hasOwn(m,"opaque#spec"));
+ const raw=String.raw`\highlight{\argmin_{x\in\RR^n} f(x)}`;
+ const shown=projectDisplayMacros(raw,m,true);
+ assert.match(shown,/\\displaystyle.*\\operatorname\*.*\\mathbb/);
+ assert.doesNotMatch(shown,/\\highlight|\\argmin|\\RR\b/);
+ assert.equal(projectDisplayMacros(String.raw`\opaque{x_i+\alpha}`,m,true),"{{x_i+\\alpha}}");
+ assert.equal(projectDisplayMacros(String.raw`\opaque{plain text}`,m,false),String.raw`\opaque{plain text}`);
+ assert.equal(projectDisplayMacros(String.raw`\opaque{\input{bad}}`,m,true),String.raw`\opaque{\input{bad}}`);
+ assert.equal(projectDisplayMacros(String.raw`X\in A\given E)`,m,true),String.raw`X\in A\given E)`);
+ assert.ok(!oneArgMathTemplate(m,"opaque"));
+});

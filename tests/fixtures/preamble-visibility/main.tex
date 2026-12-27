@@ -1,0 +1,54 @@
+\documentclass[twocolumn]{elsarticle}
+\usepackage{amsmath,graphicx,natbib,tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\graphicspath{{figures/}}
+\setcitestyle{numbers,square}
+\newcommand{\systemname}{Atlas Sample}
+\newcommand{\ve}[1]{\mathbf{#1}}
+\DeclareMathOperator{\diagx}{diag}
+\newif\ifshowexample
+\showexampletrue
+\setlength{\parindent}{0pt}
+\hypersetup{colorlinks=true,linkcolor=blue}
+\begin{document}
+\begin{frontmatter}
+\title{A neutral synthetic journal example}
+\author{Example Author}
+\address{Sample Institute}
+\authormark{Example Author}
+\titlemark{Neutral journal}
+\corres{Example correspondence}
+\begin{abstract}
+A neutral abstract introduces an illustrative sample.
+\end{abstract}
+\begin{keyword}
+Neutral sample \sep Local example
+\end{keyword}
+\end{frontmatter}
+\section{Introduction}
+The neutral system is \systemname, with vector $\ve{x}$ and operator $\diagx(x)$.
+
+This independent body paragraph remains visible.
+
+\begin{equation}
+M(q)=2q
+\end{equation}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=.5\linewidth]{sample.svg}
+\caption{A neutral sample figure.}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{A neutral sample table.}
+\begin{tabular}{lc}
+\hline
+Method & Value \\
+\hline
+A & 42 \\
+\hline
+\end{tabular}
+\end{table}
+\end{document}

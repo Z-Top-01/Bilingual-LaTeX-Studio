@@ -4,20 +4,59 @@
 
 [简体中文](README.md) · [Changelog](CHANGELOG.md) · [Migration](MIGRATION.md) · [Privacy](PRIVACY.md)
 
-**An editable Chinese mirror for English academic LaTeX in VS Code.** Read, revise and inspect a manuscript without turning it into a disconnected second document. English TeX remains authoritative; explicit, validated patches are reviewed before writeback.
+**A bilingual Chinese–English academic LaTeX workspace in VS Code (v0.4.3).** Start from either Chinese or English TeX, choose the translation direction, and read, revise and inspect your manuscript without creating a disconnected second source. The original TeX remains authoritative; explicit, validated patches are reviewed before writeback.
 
 <p align="center"><img src="public-assets/research-demo.png" alt="Side-by-side bilingual reading and section outline" width="100%" /></p>
 <p align="center"><sub>Actual v0.2.1 Webview rendered with synthetic manuscript content and a mock host bridge; no real manuscript or API credentials.</sub></p>
 
 > **Privacy and fees:** Mock makes no model calls by default. After explicit consent to your chosen endpoint, opening/saving manuscripts and processing visible cache misses can automatically send required text/context; explicit retranslation, revision and polishing also send requests. Glossary/style rules may be included and the API key is used for authentication. Prose is not anonymized. Recipient, jurisdiction, retention and fees depend on the selected provider. No publisher telemetry or manuscript/credential collection. Local translation memory persists without automatic eviction; there is no in-app bulk delete. Optional PDF previews/export invoke local Poppler or supported browsers. See [Privacy](PRIVACY.md).
 
-## Parsing and recovery in 0.2.7
+## Parsing and recovery in 0.3.0
 
-Drafts without verifiable target mappings are retained as read-only conflicts. Copy the retained content and check the English source before discarding and re-entering the edit. Existing translation memory is preserved.
+Drafts without verifiable target mappings are retained as read-only conflicts. Copy the retained content and check the authoritative source before discarding and re-entering the edit. Existing translation memory is preserved.
 
 Previously author-approved translations are restored directly only when their source-map identity and ordered protected markers can be verified. The original historical record is retained; Studio first reuses verified local memory and otherwise waits for an explicit paragraph-level retranslation.
 
 The local parser recognizes common formatting wrappers, link text, quotation environments and simple single-argument formatting macros defined in the same preamble. Unknown environments with plain text can appear as local read-only previews. If the document cannot be paired, Studio shows read-only source passages and pauses translation and write-back until the source is repaired. The extension bundles unified-latex for local argument analysis. Patches use original source ranges.
+
+## Explicit translation direction and edit intent (0.3.2)
+
+Choose English source → Chinese mirror or Chinese source → English mirror per document. Switching direction restores exact local memory only; explicitly synchronize missing passages. The original TeX remains authoritative, and the direction is never auto-selected from detected language.
+
+For a mirror edit choose **save translation only** (local correction; no source edit or reverse model request) or **synchronize source** (review and confirm a source-language proposal). The native source-edit policy can synchronize the other side or preserve it as stale. Independent manual corrections remain local to the verified document and direction; ambiguous old content is retained for copying, never rebound to new protected values.
+
+## Custom macro compatibility workbench (0.3.0)
+
+**0.3.3 simplification:** statically proven macro previews appear inline by default without configuring arity or technical categories. Safe recommendations can be explicitly adopted; local presentation never grants write-back authority. Unprovable dynamic or ambiguous constructs retain the original source and a safe, read-only fallback.
+
+**0.3.4 clean reading:** preamble declarations and layout/citation configuration no longer appear or consume space in any default reading layout. Inspect original commands only with explicit source or diagnostics; meaningful in-body macro previews remain inline.
+
+**0.4.0 smart compatibility:** local rich-text/mixed-math and literal verb rendering first. Optional endpoint-specific consent enables only anonymous bounded structure tokens for otherwise unsupported but locally provable display cases; no raw names, source, parameter or formula values. The model returns enumerated classification; local verification is required, display-only, with persistent decisions and consumed-attempt deduplication. Arbitrary dynamic macros and invalid suggestions remain conservative. Pause or undo without editing source.
+
+**0.4.1 complex macro compatibility:** expanded local static parsing of optional, starred and paired arguments, bounded xparse conditions, custom environment headings, verbatim, inert links, custom table columns, row colors and bounded embedded boxes/diagrams. Arbitrary dynamic TeX is not executed; complex TikZ is only a labeled schematic, and unverified targets remain read-only.
+
+**0.4.2 macro islands and bilingual editing:** verified macro shells, code, references and mathematics remain protected while provable prose parameters and surrounding text become normal translation/edit slots. Current source-proven display takes priority over historical preview rules without deleting saved rules or unrelated memory. Unproven macros remain protected.
+
+**0.4.3 journal metadata and clean reading:** locally proven paired Chinese/English frontmatter is shown once in the appropriate reading language with no redundant model requests. Author/affiliation groups are kept coherent, running marks and declarations stay in source/diagnostics, and meaningful unknown body macros remain accessible. Duplicate previews are suppressed; genuine untranslated or protected content has a concise, on-demand status.
+
+<p align="center"><img src="public-assets/v0.4.3-neutral-zh.png" alt="v0.4.3 clean Chinese journal reading" width="100%" /></p>
+<p align="center"><img src="public-assets/v0.4.3-neutral-side.png" alt="v0.4.3 bilingual journal reading" width="100%" /></p>
+<p align="center"><sub>Actual v0.4.3 production-candidate rendering in isolated VS Code. Manuscript, authors and institutions are independently synthetic; a local mock was used, with no real API calls.</sub></p>
+
+
+**0.3.1 refinements:** Chinese revision fields reuse the verified translation for the current argument, with existing user drafts taking precedence. Exact local translations are restored after source changes, undo, redo or reopening; a cache miss does not send a new model request.
+
+Open **Macro compatibility** in the mirror toolbar. Inspect locally identified declaration signatures and suggested previews. Explicitly confirm, edit, disable, or undo project-scoped rules; a changed declaration or signature requires reconfirmation. No arbitrary TeX is executed and preview detection is not an API request.
+
+Safe math templates support up to four explicit arguments and bounded optional defaults; text/style previews may translate selected plain text only on explicit request using the configured consent-gated provider. Layout/structure previews do not remove source. An edit target requires independently proven declaration semantics and exact argument boundaries, a fresh proposal and explicit confirmation. Undefined, dynamic, ambiguous, nonliteral or protected arguments remain read-only. Retained drafts are not rebound automatically.
+
+## Mathematical macro previews (0.3.0)
+
+0.3.0 adds bounded mixed-arity math aliases and recognizes a literal, standalone `\newif` declaration without interpreting conditional branches. Existing text mappings and translation-memory keys remain stable.
+
+Declared, bounded one-argument mathematical aliases (for example `\newcommand{\ve}[1]{\boldsymbol{#1}}`) and explicitly defined operator names are projected for inline and display math. Original LaTeX remains authoritative. Unknown macro names are never guessed or registered as executable definitions.
+
+Open a multi-file project from its main document to use verified main-preamble aliases and safe literal `\input` definitions. Inheritance is display-only; a child-file edit must independently satisfy the existing raw-source validator. Ambiguous or dynamic definitions retain safe fallback.
 
 ## Highlights
 
@@ -33,7 +72,7 @@ The local parser recognizes common formatting wrappers, link text, quotation env
 
 ## Install or build
 
-Find **[Bilingual LaTeX Studio](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio)** in the VS Code Extensions view. Verify publisher [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) and extension ID `Z-Top-01.bilingual-latex-studio`. The extension is free; your configured model provider may charge separately. When switching from a local build, first export memory and disable the old extension; see [Migration](MIGRATION.md). Do not enable both IDs together.
+Find **[Bilingual LaTeX Studio](https://marketplace.visualstudio.com/items?itemName=Z-Top-01.bilingual-latex-studio)** in the VS Code Extensions view. Verify publisher [Z-Top-01](https://marketplace.visualstudio.com/publishers/Z-Top-01) and extension ID `Z-Top-01.bilingual-latex-studio`. The extension is free; your configured model provider may charge separately. Marketplace and GitHub source versions are updated separately; build the v0.4.3 source from this repository using the steps below. When switching from a local build, first export memory and disable the old extension; see [Migration](MIGRATION.md). Do not enable both IDs together.
 
 Requirements: Node.js 22.13+ and npm, desktop VS Code (manifest minimum 1.90; Windows is the main tested platform). Poppler is optional for local PDF-image previews; Edge/Chrome/Chromium is needed for local PDF export.
 
@@ -44,7 +83,7 @@ npm ci</code></pre>
 <pre><code>npm run check
 npm run build
 npm run package
-code --install-extension releases/bilingual-latex-studio-0.2.7.vsix</code></pre>
+code --install-extension releases/bilingual-latex-studio-0.4.3.vsix</code></pre>
 
 The independent build uses pinned official MathJax resources, not the PaperMirror VSIX import. See [Third-party notices](THIRD_PARTY_NOTICES.md).
 
@@ -70,7 +109,7 @@ Review and explicitly accept the data and cost notice before sending real transl
 
 ## Use the workspace
 
-- Save updated English TeX to synchronize only changed or missing translations; exact existing cache entries remain valid across provider/model changes. Independently aligned sentences are reused when safely possible. Right-click a selected paragraph to explicitly retranslate it.
+- Save updated source TeX to synchronize only changed or missing translations; exact existing cache entries remain valid across provider/model changes. Independently aligned sentences are reused when safely possible. Right-click a selected paragraph to explicitly retranslate it.
 - Edit Chinese prose and supported protected atoms inline, end editing, inspect English before/after, and confirm. Save the English buffer in VS Code. Native Undo remains available.
 - Open the main TeX project for continuous reading; non-current files are read-only until switched to that source file. Navigate, compare versions, manage local notes/terms, check data/LaTeX and run selected polishing from the tools sidebar.
 - Activate Studio offline mode to reuse verified saved translations without new API requests. Use the tools sidebar to view actual usage, export/import translation memory, or export a local bilingual HTML/PDF.

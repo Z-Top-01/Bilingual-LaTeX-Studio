@@ -1,0 +1,36 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\graphicspath{{figures/}}
+\newcommand{\ve}[1]{\boldsymbol{#1}}
+\newcommand{\termx}[1]{\textbf{#1}}
+\newcommand{\sampletitle}{Neutral Sample Set}
+\DeclareMathOperator{\diag}{diag}
+\DeclareMathOperator*{\minsample}{arg\,min}
+\begin{document}
+
+\sampletitle{}: the values $a+b$, $x^2$, and $\ve{y}$ are illustrative. \termx{本句话包含一个独立公式 $\dot{\ve{x}}_{i,j}$，这里仅用于测试。}
+
+\begin{equation}\label{eq:piecewise}
+f(x)=\begin{cases}x+1,&x\geq0,\\-x,&x<0.\end{cases}
+\end{equation}
+
+The diagonal example is shown separately.
+\[
+\diag(1,2,3).
+\]
+\[
+\ve{a}^{\mathrm{T}}\ve{b}=\ve{b}^{\mathrm{T}}\ve{a}.
+\]
+\[
+\minsample_{x\in\mathbb{R}}(x-1)^2.
+\]
+\[
+B=\begin{bmatrix}1&2\\3&4\end{bmatrix}.
+\]
+
+Four small expressions $p+q$, $\frac{1}{2}$, $\sqrt{z}$, and $\alpha+\beta$ complete the neutral examples.
+
+See Eq.~\ref{eq:piecewise}. The literal snippets \verb|\ve| and \verb|\dot| are text, not formulas.
+
+\end{document}

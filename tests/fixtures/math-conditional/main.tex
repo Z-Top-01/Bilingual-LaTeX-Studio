@@ -1,0 +1,18 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb}
+\newif\ifshowfigure
+\showfigurefalse
+\newcommand{\placeholderfixture}[1]{\ifshowfigure #1\else placeholder\fi}
+\newcommand{\fmt}[1]{\boldsymbol{#1}}
+\newcommand{\accentalias}{\dot{\fmt{x}}}
+\newcommand{\doublealias}{\accentalias}
+\DeclareMathOperator{\rankop}{rank}
+\begin{document}
+A neutral synthetic example uses $\fmt{x}$ and $\accentalias$ with ordinary $z$.
+
+\[\doublealias+\rankop(B)\]
+
+\begin{equation}
+\dot{\fmt{A}}=\accentalias
+\end{equation}
+\end{document}

@@ -15,11 +15,14 @@ const REQUIRED=[
   'extension/public-assets/editor-demo.png','extension/public-assets/visual-demo.png','extension/public-assets/api-settings.png',
   'extension/public-assets/research-demo.png','extension/public-assets/research-tools.png',
   'extension/media/vendor/mathjax/LICENSE','extension/media/vendor/mathjax/package.json',
-  'extension/media/vendor/mathjax/tex-svg-nofont.js','extension/media/vendor/mathjax/input/tex/extensions/color.js','extension/media/vendor/mathjax/input/tex/extensions/boldsymbol.js',
+  'extension/media/vendor/mathjax/tex-svg-nofont.js','extension/media/vendor/mathjax/input/tex/extensions/color.js','extension/media/vendor/mathjax/input/tex/extensions/boldsymbol.js','extension/media/vendor/mathjax/input/tex/extensions/enclose.js','extension/media/vendor/mathjax/input/tex/extensions/braket.js','extension/media/vendor/mathjax/input/tex/extensions/cancel.js',
   'extension/media/vendor/mathjax-tex-font/FONT-NOTICES.txt','extension/media/vendor/mathjax-tex-font/OFL-1.1.txt',
   'extension/media/vendor/mathjax-tex-font/package.json','extension/media/vendor/mathjax-tex-font/svg.js'
 ];
 const VENDOR_HASHES={
+ 'mathjax/input/tex/extensions/cancel.js':'30c8ae8d75543fd59ac39c0d9e36fb8ce34f45aeff914744385714cd147cf4ec',
+ 'mathjax/input/tex/extensions/enclose.js':'2fd7386d5bdb4cac0b411b575bd71548b503c367b6cc834be6ce63a88c53efaf',
+ 'mathjax/input/tex/extensions/braket.js':'87bdaa137bde414169f11d7cf29cf42f7ecc9326b32445b8316be31a9b4c11ac',
  'mathjax/input/tex/extensions/boldsymbol.js':'c479234609b299d8c901be4a269e30f58537d259a519577326df607e7db58084',
  'mathjax/input/tex/extensions/color.js':'f8ec10312d3509186a5ca4bce2d82b8cc6bcf571ff858d5a6088ccb5d8bbb43e',
  'mathjax/LICENSE':'cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30',
@@ -66,7 +69,10 @@ function permittedEntry(name,tracked){
  const rel=name.slice(10);
  if(/(?:^|\/)(?:\.env(?:\.|$)|\.git(?:\/|$)|private(?:-|\/|$)|manuscripts(?:\/|$)|papers(?:\/|$)|workspaceStorage(?:\/|$)|globalStorage(?:\/|$)|translation-memory-v2(?:\/|$)|translation-usage-v1(?:\/|$)|release-sync\.local\.json$)|\.(?:key|pem|p12|pfx|map|log)$/i.test(rel))return false;
  const canonical={'readme.md':'README.md','changelog.md':'CHANGELOG.md','LICENSE.txt':'LICENSE'}[rel]??rel;
- if(!tracked.has(canonical))return false;
+  // These exact official assets may be newly vendored before a Git commit.
+ // The production ZIP must still satisfy their pinned SHA-256 checks below.
+ const pinnedNew=canonical==='media/vendor/mathjax/input/tex/extensions/enclose.js'||canonical==='media/vendor/mathjax/input/tex/extensions/braket.js'||canonical==='media/vendor/mathjax/input/tex/extensions/cancel.js';
+ if(!tracked.has(canonical)&&!pinnedNew)return false;
  // Never ship source, development tools, ignored packages or arbitrary root files.
  return /^(?:media\/|public-assets\/|examples\/)/.test(canonical)||/^[A-Z0-9_.-]+\.md$/i.test(canonical)||canonical==='LICENSE'||canonical==='package.json';
 }

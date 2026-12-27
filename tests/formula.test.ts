@@ -109,3 +109,59 @@ test("formulaTargets returns fresh UI clones and rejects malformed display parag
  assert.equal(edit(t,"x+y","x\\not\\in A+b\\bmod c").result,"Compare $x\\not\\in A+b\\bmod c$.");
 });
 
+test("declared one-argument math aliases expose raw editable inline and cases kernels",()=>{
+ const pre=String.raw`\documentclass{article}
+\newcommand{\ve}[1]{\boldsymbol{#1}}
+\begin{document}`;
+ const inline=String.raw`\dot{\ve{x}}`,display=String.raw`\begin{cases}
+\ve{x}, & x>0\\
+\ve{A}, & x\leq0
+\end{cases}`;
+ const t=pre+"\nCompare $"+inline+"$ and $z$.\n\n\\begin{equation}\n"+display+"\n\\label{eq:synthetic}\n\\end{equation}\n\\end{document}\n";
+ const targets=parseSource(t,uri).flatMap(formulaTargets);
+ assert.equal(targets.length,3);assert.ok(targets.some(x=>x.tex===inline));assert.ok(targets.some(x=>x.tex===display));
+ const replacement=String.raw`\dot{\ve{A}}`;
+ assert.equal(edit(t,inline,replacement).result,t.replace(inline,replacement));
+ const changed=display.replace(String.raw`\ve{x}`,String.raw`\ve{z}`);
+ assert.equal(edit(t,display,changed).result,t.replace(display,changed));
+ assert.throws(()=>edit(t,inline,String.raw`\ve{\input{bad}}`),/Unsafe formula edit/);
+ assert.throws(()=>edit(t,inline,String.raw`\ve x`),/Unsafe formula edit/);
+});
+test("undefined one-argument macro cannot be forged into a canonical formula edit",()=>{
+ const t=String.raw`\begin{document}
+Compare $\ve{x}$ and $z$.
+\end{document}`;
+ const b=parseSource(t,uri).find(x=>x.editable)!;
+ assert.deepEqual(formulaTargets(b).map(x=>x.tex),["z"]);
+ const atom=b.atoms.find(x=>x.kind==="math"&&x.text.includes("\\ve"))!;
+ const forged={...b,displayMacros:{"ve#1":"{\\boldsymbol{#1}}"}};
+ assert.throws(()=>validateFormulaEdit(t,forged,atom.id,String.raw`\ve{A}`),/Unsafe formula edit/);
+});
+
+test("mixed-arity aliases and a literal flag declaration retain exact safe formula edit targets",()=>{
+ const t=String.raw`\documentclass{article}
+\newif\ifshowfigure
+\showfigurefalse
+\newcommand{\placeholder}[1]{\ifshowfigure #1\else x\fi}
+\newcommand{\fmt}[1]{\boldsymbol{#1}}
+\newcommand{\accentalias}{\dot{\fmt{x}}}
+\newcommand{\anotheralias}{\ddot{\fmt{A}}}
+\begin{document}
+An abstract example $\accentalias$ and ordinary $z$.
+
+\begin{equation}
+\anotheralias + \fmt{x}
+\label{eq:neutral}
+\end{equation}
+\end{document}`;
+ const targets=parseSource(t,uri).flatMap(formulaTargets);
+ assert.ok(targets.some(f=>f.tex===String.raw`\accentalias`));
+ assert.ok(targets.some(f=>f.tex===String.raw`\anotheralias + \fmt{x}`));
+ assert.equal(edit(t,String.raw`\accentalias`,String.raw`\anotheralias`).result,t.replace('$\\accentalias$','$\\anotheralias$'));
+ assert.throws(()=>edit(t,String.raw`\accentalias`,String.raw`\undefinedalias`),/Unsafe formula edit/);
+ assert.throws(()=>edit(t,String.raw`\accentalias`,String.raw`\placeholder{x}`),/Unsafe formula edit/);
+ const conditional=t.replace(String.raw`\showfigurefalse`,String.raw`\ifshowfigure
+\newcommand{\conditionalalias}{\mathbf{Z}}
+\fi`);
+ assert.ok(!parseSource(conditional,uri).flatMap(formulaTargets).some(f=>f.tex===String.raw`\accentalias`));
+});

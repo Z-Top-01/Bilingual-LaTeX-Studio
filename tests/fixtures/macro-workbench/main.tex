@@ -1,0 +1,40 @@
+\documentclass{article}
+\usepackage{amsmath}
+\newcommand{\zeroformat}{\mathbf{Z}}
+\newcommand{\oneformat}[1]{\boldsymbol{#1}}
+\newcommand{\pairformat}[2]{\frac{#1}{#2}}
+\newcommand{\fourformat}[4]{\mathbf{#1}+\mathbf{#2}+\mathbf{#3}+\mathbf{#4}}
+\newcommand{\bareformat}[2]{#1+#2}
+\newcommand{\optionalformat}[2][a]{\frac{#1}{#2}}
+\newcommand{\wordformat}[1]{\textbf{#1}}
+\newcommand{\textpair}[2]{\emph{#1} and \textbf{#2}}
+\newcommand{\spaceformat}[1]{\hspace{#1}}
+\newcommand{\structformat}[1]{\textup{#1}}
+% \newcommand{\commentonlyformat}[1]{\mathbf{#1}}
+\begin{document}
+A neutral synthetic baseline paragraph remains unchanged.
+
+\[\zeroformat\quad\oneformat{x}\]
+
+\[\pairformat{x}{x}+\pairformat{x}{x}\]
+
+\[\fourformat{a}{b}{c}{d}\]
+
+\[\bareformat{x}{y}\]
+
+A raw prose occurrence \bareformat{x}{y} stays read-only.
+
+\[\optionalformat{x}+\optionalformat[b]{x}\]
+
+\[\pairformat{\oneformat{n}}{z}\]
+
+The local label is \wordformat{gentle example} and the pair is \textpair{first phrase}{second phrase}.
+
+\spaceformat{2pt}
+\structformat{Local heading}
+
+\begin{verbatim}
+\newcommand{\verbatimonlyformat}[1]{\mathbf{#1}}
+\verbatimonlyformat{x}
+\end{verbatim}
+\end{document}

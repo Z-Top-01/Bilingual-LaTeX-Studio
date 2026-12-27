@@ -1,6 +1,7 @@
 import { parseSource, type SourceBlock } from "./sourcemap";
 import { canonicalBlock, checkReplacement, type ValidatedRevision } from "./safety";
 import { isExplicitRichParagraph } from "./inlineEdit";
+import {isTranslationDirection,type TranslationDirection} from "./direction";
 
 function fail(reason:string):never { throw new Error("Unsafe structure operation: "+reason); }
 
@@ -38,9 +39,10 @@ function editableParagraph(b:SourceBlock|undefined):b is SourceBlock {
 /** Insert a single generated prose paragraph directly after the selected existing paragraph.
  * The existing blank separator remains intact; the new gap uses the same LF/CRLF convention.
  * Only explicit caller-confirmed structure edits may invoke this validator. */
-function insertParagraph(text:string,block:SourceBlock,english:string,rich:boolean):ValidatedRevision {
+function insertParagraph(text:string,block:SourceBlock,english:string,rich:boolean,direction:TranslationDirection):ValidatedRevision {
   const {b,all,index}=locate(text,block);
-  if(typeof english!=="string"||english.trim()!==english||!english.length||!/[A-Za-z]/.test(english))fail("New paragraph must be nonempty trimmed English prose");
+  if(!isTranslationDirection(direction))fail("Invalid translation direction");
+  if(typeof english!=="string"||english.trim()!==english||!english.length||!(direction==="zh-to-en"?/\p{Script=Han}/u.test(english):/[A-Za-z]/.test(english)))fail(direction==="zh-to-en"?"New paragraph must contain ordinary Chinese source prose":"New paragraph must be nonempty trimmed English prose");
   if(rich){if(english.length>16384||/[\r\n\u0000-\u001f\u007f-\u009f\p{Cf}\p{Cs}]/u.test(english))fail("Invalid explicit paragraph text");}
   else checkReplacement(english);
   const next=all[index+1];
@@ -54,6 +56,10 @@ function insertParagraph(text:string,block:SourceBlock,english:string,rich:boole
   const newBlock=reparsed[index+1];
   const insertedStart=b.end+eol.length*2;
   if(!(rich?richParagraph(newBlock):plainParagraph(newBlock))||newBlock.start!==insertedStart||newBlock.end!==insertedStart+english.length||newBlock.source!==english)fail("New prose is not one independent plain paragraph");
+  if(direction==="zh-to-en"){
+    const prose=newBlock.slots.map(s=>s.text).join("");
+    if(!/\p{Script=Han}/u.test(prose)||[...prose].some(ch=>/\p{L}/u.test(ch)&&!/[\p{Script=Han}\p{Script=Latin}]/u.test(ch)))fail("New paragraph needs ordinary Han prose; formulas or locked metadata are not sufficient.");
+  }
   for(let i=0;i<all.length;i++){
     const n=reparsed[i<=index?i:i+1];
     if(!sameBlock(all[i],n,i<=index?0:insertion.length))fail("Insert alters an existing block or protected boundary");
@@ -61,9 +67,9 @@ function insertParagraph(text:string,block:SourceBlock,english:string,rich:boole
   return {edits:[{start:b.end,end:b.end,text:insertion}],result};
 }
 
-export function validateInsertParagraph(text:string,block:SourceBlock,english:string):ValidatedRevision{return insertParagraph(text,block,english,false);}
+export function validateInsertParagraph(text:string,block:SourceBlock,english:string,direction:TranslationDirection="en-to-zh"):ValidatedRevision{return insertParagraph(text,block,english,false,direction);}
 /** Explicit user-entered, confirmed rich text only; never use for AI generated prose. */
-export function validateInsertRichParagraph(text:string,block:SourceBlock,english:string):ValidatedRevision{return insertParagraph(text,block,english,true);}
+export function validateInsertRichParagraph(text:string,block:SourceBlock,english:string,direction:TranslationDirection="en-to-zh"):ValidatedRevision{return insertParagraph(text,block,english,true,direction);}
 /** Delete a plain selected paragraph. Keep one adjacent existing separator; remove
  * the other separator together with the paragraph. No protected scientific facts,
  * comments, LaTeX constructs or unknown structures can be deleted by this operation. */

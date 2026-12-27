@@ -4,7 +4,8 @@ import {parseSource,modelText,hashText,type SourceBlock} from '../src/core/sourc
 import {bindDraft,intactDraft,matchesBase,researchBinding,bindCommitted,matchesCommitted} from '../src/host/draftIdentity';
 import {tableViews} from '../src/core/table';
 import {inlineTargets} from '../src/core/inlineEdit';
-import type {StoredDraft,CommittedTranslation} from '../src/host/store';
+import {LocalStore,type StoredDraft,type CommittedTranslation} from '../src/host/store';
+import {createManualTranslation} from '../src/host/manualTranslation';
 
 // Exercise actual controller prototype methods using a vscode module stub.
 // No user filesystem, extension profile, model or API is touched.
@@ -24,11 +25,11 @@ function draft(text:string,b:SourceBlock,fields:Partial<StoredDraft>={}):StoredD
    baseChinese:modelText(b),text:modelText(b),revision:1,savedAt:0,operationType:'revise',...fields};
 }
 function mockHost(text:string,b:SourceBlock,record?:StoredDraft,committed:CommittedTranslation[]=[]){
- const h=Object.create(Controller.prototype),s:any={uri,text,version:1,doc:{getText:()=>text,isClosed:false,version:1},blocks:[],diskConflict:false,diskPending:false,initializing:false,partialMode:false};
+ const h=Object.create(Controller.prototype),s:any={uri,text,version:1,doc:{getText:()=>text,isClosed:false,version:1},blocks:[],diskConflict:false,diskPending:false,initializing:false,partialMode:false,direction:'en-to-zh',sourceEditPolicy:'sync',directionRequiresChoice:false,directionCacheOnly:false,directionTransition:false,manualRecoveryPending:false};
  let persists=0,modelCalls=0,drains=0;
- h.store={data:{drafts:record?[record]:[],operations:[],committed},putDraft(d:StoredDraft){this.data.drafts=[d];},operation(){},draft(){},deleteDraft(){}};
+ h.store=Object.assign(Object.create(LocalStore.prototype),{data:{version:1,drafts:record?[record]:[],operations:[],committed,manualTranslationRecords:[],documentDirections:{},sourceEditPolicies:{},history:[],translations:[],annotations:[],researchRevisions:[],projectGlossaries:{}}});
  h.current=()=>s;h.persist=async()=>{persists++;};h.sendSnapshot=()=>{};h.sendTranslationSnapshot=()=>{};h.provider=()=>{modelCalls++;throw Error('Unexpected model');};
- h.files=new Map([[uri,s]]);h.translationQueue=[];h.visibleBlocks=new Set();h.offline=()=>false;h.drain=()=>{drains++;};h.usage={recordCacheHit:async()=>{}};
+ h.files=new Map([[uri,s]]);h.providerGeneration=0;h.translationQueue=[];h.visibleBlocks=new Set();h.offline=()=>false;h.drain=()=>{drains++;};h.usage={recordCacheHit:async()=>{}};
  h.configProjection=()=>({mode:'openai',baseUrl:'https://example.invalid',model:'synthetic',apiKey:'',timeoutMs:1000});
  s.blocks=h.newBlocks(s,[b]);h.restoreDrafts(s);
  return {h,s,b:s.blocks[0],counts:()=>({persists,modelCalls,drains})};
@@ -158,6 +159,57 @@ test('verified recovered live translation survives unchanged paragraph across un
  reopened.b.request=ctrl;reopened.b.status='translating';
  reopened.h.memory={resolve:async(opts:any,_generate:()=>Promise<string>)=>{assert.equal(opts.key,key);assert.equal(opts.refreshId,undefined);return {value:good,cacheHit:true};}};
  reopened.h.generateIncremental=()=>{throw Error('Unexpected paid generation');};
- await reopened.h.runTranslation({state:reopened.s,blockId:reopened.b.id,hash:newBlock.rawHash},reopened.b,active,reopened.h.configProjection());
+ await reopened.h.runTranslation({direction:'en-to-zh',state:reopened.s,blockId:reopened.b.id,hash:newBlock.rawHash},reopened.b,active,reopened.h.configProjection());
  assert.equal(reopened.b.status,'synced');assert.equal(reopened.b.chinese,good);assert.equal(reopened.counts().modelCalls,0);
+});
+
+test('untrusted external duplicate change cannot synthesize authority for manual record',()=>{
+ const text='Same paragraph.\n\nSame paragraph.',parsed=parseSource(text,uri);
+ const a=mockHost(text,parsed[0]);const record=createManualTranslation(parsed[1],hashText(text),'en-to-zh','第二段人工译文');
+ a.h.store.putManualTranslation(record);a.s.blocks=a.h.newBlocks(a.s,parsed);
+ assert.equal(a.s.blocks[1].manualRecord?.id,record.id);
+ const changed='Same paragraph.\n\n'+text,doc={...a.s.doc,getText:()=>changed,version:2};
+ a.h.scheduleLint=()=>{};a.h.updateFigures=()=>{};a.h.projectFiles=[];
+ // No actual editor rangeOffset/rangeLength was supplied. The file bytes
+ // cannot tell which duplicate was inserted, so retain only copy evidence.
+ a.h.reconcile(a.s,doc);
+ assert.equal(a.s.blocks.filter((b:any)=>b.manualRecord).length,0);
+ assert.equal(a.h.retainedCorrections(a.s).length,1);
+ assert.equal(a.h.retainedCorrections(a.s)[0].text,'第二段人工译文');
+ assert.equal(a.s.manualRecoveryPending,true);
+ assert.equal(a.counts().modelCalls,0);
+ assert.equal(a.h.store.manualTranslationHistory(uri,'en-to-zh').length,1);
+});
+test('trusted own patch to an unrelated paragraph keeps original manual record and flag',()=>{
+ const text='First source paragraph.\n\nSecond source paragraph.',parsed=parseSource(text,uri);
+ const a=mockHost(text,parsed[0]),record=createManualTranslation(parsed[0],hashText(text),'en-to-zh','第一段人工译文');
+ a.h.store.putManualTranslation(record);a.s.blocks=a.h.newBlocks(a.s,parsed);
+ assert.equal(a.s.blocks[0].manualCorrection,true);
+ const second=a.s.blocks[1],at=text.indexOf('Second'),changed=text.replace('Second','Updated second'),nextBlock=parseSource(changed,uri)[1];
+ a.s.commit={id:'own',blockId:second.id,afterHash:hashText(changed),targetStart:nextBlock.start,targetEnd:nextBlock.end,targetKind:nextBlock.kind};
+ a.h.scheduleLint=()=>{};a.h.updateFigures=()=>{};a.h.projectFiles=[];
+ a.h.reconcile(a.s,{...a.s.doc,getText:()=>changed,version:2},[{rangeOffset:at,rangeLength:'Second'.length,text:'Updated second'}]);
+ assert.equal(a.s.blocks[0].manualCorrection,true);
+ assert.equal(a.s.blocks[0].manualRecord?.id,record.id);
+ assert.equal(a.s.blocks[0].manualRecord?.revision,2);
+ assert.equal(a.s.blocks[0].manualRecord?.documentHash,hashText(changed));
+ assert.equal(a.s.blocks[0].chinese,'第一段人工译文');
+ assert.equal(a.h.retainedCorrections(a.s).length,0);
+ assert.equal(a.h.store.manualTranslationHistory(uri,'en-to-zh').length,2);
+});
+test('direction choice that becomes stale while persisting rolls back before rebuilding or requesting',async()=>{
+ const text='Neutral source sentence.',b=parseSource(text,uri)[0],a=mockHost(text,b);
+ const responses:any[]=[];a.h.panel={webview:{postMessage:(v:any)=>{responses.push(v);return Promise.resolve(true);}}};
+ a.h.sessionEpoch=1;a.h.compatibilityCurrent=()=>undefined;
+ let release!:()=>void,entered!:()=>void;
+ const waiting=new Promise<void>(r=>{entered=r;});
+ let writes=0;a.h.persist=async()=>{writes++;if(writes===1){entered();await new Promise<void>(r=>{release=r;});}};
+ const work=a.h.changeDirection({direction:'zh-to-en',documentUri:uri,documentHash:hashText(text),sessionEpoch:1});
+ await waiting;
+ a.s.text='Changed neutral source.';a.s.doc={...a.s.doc,getText:()=>a.s.text,version:2};a.s.version=2;
+ release();await work;
+ assert.equal(a.s.direction,'en-to-zh');assert.equal(a.h.store.documentDirection(uri),undefined);
+ assert.equal(a.s.directionTransition,false);assert.equal(a.h.translationQueue.length,0);assert.equal(a.counts().modelCalls,0);
+ assert.ok(responses.some(x=>x.type==='translationDirectionResult'&&!x.ok));
+ assert.equal(writes,2);
 });

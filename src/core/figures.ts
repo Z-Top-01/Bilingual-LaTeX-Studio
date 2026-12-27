@@ -1,12 +1,15 @@
 import { type SourceBlock } from './sourcemap';
 import { stripLatexComments } from './comment';
+import {visualContext,visualDisplayText,type VisualContext} from './visualText';
+import {analyzeMacroHazards} from './macroHazards';
 
 /** Literal graphical resources only; no TeX expansion, shell, URL, or macro execution. */
 export interface GraphicSpec {
-  id:string; filename:string; caption?:string; width?:number; widthPx?:number; heightPx?:number;
+  id:string; filename:string; caption?:string; displayCaption?:string; width?:number; widthPx?:number; heightPx?:number;
   angle?:number; scale?:number; page:number; trim?:{left:number;bottom:number;right:number;top:number}; clip:boolean;
 }
-export interface FigureView {graphics:GraphicSpec[];caption?:string;reason?:string}
+export interface EmbeddedFigure {kind:"box"|"diagram";text?:string;nodes?:Array<{id:string;label:string}>;edges?:Array<{from:string;to:string;label?:string}>;reason?:string}
+export interface FigureView {graphics:GraphicSpec[];caption?:string;displayCaption?:string;embedded?:EmbeddedFigure[];reason?:string}
 export interface GraphicsContext {directories:string[];extensions:string[]}
 type Group={start:number;end:number;body:string};
 type Command={name:string;end:number};
@@ -107,12 +110,49 @@ export function graphicsContext(text:string):GraphicsContext{
   }
   return {directories,extensions:[...extensions,...defaultExt().filter(e=>!extensions.includes(e))]};
 }
-const cache=new WeakMap<SourceBlock,FigureView>();
+const cache=new WeakMap<SourceBlock,{context?:string;view:FigureView}>();
+function plainLabel(value:string,context:VisualContext):string|undefined{
+ const text=visualDisplayText(value,context).trim(),plain=text.replace(/\$[^$\r\n]{1,256}\$/gu,'');
+ return text&&text.length<=512&&!/[\\{}<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(plain)&&!/\\(?:input|include|write|read|openout|special|directlua|catcode|csname|def|href|url)(?![A-Za-z@])/u.test(text)?text:undefined;
+}
+function diagram(body:string,context:VisualContext):EmbeddedFigure|undefined{
+ if(body.length>24000||/\\(?:if[A-Za-z]*|else|fi|csname|endcsname|def|newcommand|renewcommand|foreach|input|include|write|directlua|catcode|begin|end)(?![A-Za-z@])/u.test(body))return;
+ const nodes:NonNullable<EmbeddedFigure['nodes']>=[],edges:NonNullable<EmbeddedFigure['edges']>=[],ids=new Map<string,string>();
+ // Declarative subset: named nodes with literal labels; optional local
+ // styling/position metadata is ignored. Edges use exact named endpoints.
+ const totalNodes=[...body.matchAll(/\\node(?![A-Za-z@])/gu)].length,totalEdges=[...body.matchAll(/\\draw(?![A-Za-z@])/gu)].length;
+ for(const m of body.matchAll(/\\node\s*(?:\[[^\[\]{}]{0,512}\]\s*)?(?:\(([A-Za-z][A-Za-z0-9_-]{0,31})\)\s*)?(?:at\s*\([^()]{0,80}\)\s*)?/gu)){
+  if(nodes.length>=64||m[1]&&ids.has(m[1]))return;const g=group(body,m.index!+m[0].length);if(!g||!/^\s*;/u.test(body.slice(g.end)))continue;
+  const label=plainLabel(g.body,context);if(!label)continue;const id='n'+(nodes.length+1);if(m[1])ids.set(m[1],id);nodes.push({id,label});
+ }
+ if(!nodes.length)return;
+ for(const m of body.matchAll(/\\draw\s*\[([^\[\]{}]{0,512})\]\s*\(([A-Za-z][A-Za-z0-9_-]{0,31})(?:\.[A-Za-z]+)?\)\s*(?:--|\.\.\s*controls\s*\+\([\d.,+\-\s]{1,40}\)\s*and\s*\+\([\d.,+\-\s]{1,40}\)\s*\.\.)\s*/gu)){
+  if(!/(?:^|,)\s*->\s*(?:,|$)/u.test(m[1]))continue;
+  let at=m.index!+m[0].length,label:string|undefined;
+  const node=/^node(?![A-Za-z@])\s*/u.exec(body.slice(at));if(node){at+=node[0].length;const opt=group(body,at,'[',']'),g=group(body,opt?.end??at);label=g&&plainLabel(g.body,context);if(!g||!label)continue;at=g.end;}
+  const endpoint=/^\s*\(([A-Za-z][A-Za-z0-9_-]{0,31})(?:\.[A-Za-z]+)?\)\s*;/u.exec(body.slice(at));if(!endpoint)continue;
+  const from=ids.get(m[2]),to=ids.get(endpoint[1]);if(from&&to&&edges.length<128)edges.push({from,to,...(label?{label}:{})});
+ }
+ return {kind:'diagram',nodes,edges,reason:(nodes.length!==totalNodes||edges.length!==totalEdges?'Partial static reading preview: unsupported nodes or edges omitted; original source retains them. ':'Static reading preview: ')+'Node labels and literal directed connections only; exact positioning remains in source.'};
+}
+function boxAliases(documentText?:string):Map<string,boolean>{
+ const result=new Map<string,boolean>();if(!documentText||documentText.length>2_000_000)return result;
+ const hazards=analyzeMacroHazards(documentText);if(hazards.globalUnsafe)return result;
+ const clean=stripLatexComments(documentText),marker=/^[ \t]*\\begin\s*\{document\}/mu.exec(clean);if(!marker)return result;
+ const pre=clean.slice(0,marker.index);
+ function safeAt(at:number){let braces=0,conditional=0;for(let i=0;i<at;i++){if(pre[i]==='\\'){const c=cmd(pre,i);if(c){if(braces===0&&/^if[A-Za-z]*$/u.test(c.name))conditional++;else if(braces===0&&c.name==='fi')conditional--;i=c.end-1;continue;}}if(pre[i]==='{')braces++;if(pre[i]==='}')braces--;}return braces===0&&conditional===0;}
+ for(const m of pre.matchAll(/^[ \t]*\\newcommand\s*\{\\([A-Za-z]{2,48})\}\s*\[(1|2)\]\s*(?:\[((?:\d*\.?\d+\s*)?\\(?:line|text|column)width)\]\s*)?\{\\fbox\{\\parbox\{((?:\d*\.?\d+\s*)?\\(?:line|text|column)width|#1)\}\{(?:\\centering\s*)?#([12])\}\}\}/gmu)){
+  const optional=m[2]==='2'&&!!m[3]&&m[4]==='#1'&&m[5]==='2',single=m[2]==='1'&&!m[3]&&m[4]!=='#1'&&m[5]==='1';
+  if(!hazards.tainted.has(m[1])&&(optional||single)&&safeAt(m.index!)&&[...clean.matchAll(new RegExp('\\\\(?:newcommand|renewcommand|providecommand|def|let)\\s*\\{?\\s*\\\\'+m[1]+'(?![A-Za-z@])','gu'))].length===1)result.set(m[1],optional);
+ }return result;
+}
 /** Scan the exact immutable source of a figure block. Subfigure wrappers and
  * captions are associated with their contained images; no caption is sent to AI. */
-export function figureView(block:SourceBlock):FigureView{
+export function figureView(block:SourceBlock,documentText?:string|number):FigureView{
+  if(typeof documentText!=="string")documentText=undefined;
   if(block.kind!=='figure')return{graphics:[]};
-  const hit=cache.get(block);if(hit)return hit;
+  const hit=cache.get(block);if(hit&&hit.context===documentText)return hit.view;
+  const context=visualContext(documentText),boxNames=boxAliases(documentText),embeddedViews:EmbeddedFigure[]=[];
   const t=stripLatexComments(block.source),graphics:GraphicSpec[]=[];let caption:string|undefined,embedded=false;
   type Frame={env:string;from:number;width?:number;caption?:string};
   function scan(start:number,end:number,parentWidth?:number,initialCaption?:string,depth=0){
@@ -126,7 +166,10 @@ export function figureView(block:SourceBlock):FigureView{
       if(c.name==='begin'||c.name==='end'){
         const g=group(t,i);if(!g||g.end>end)continue;i=g.end;const name=g.body.trim();
         if(c.name==='begin'&&VERBATIM.has(name)){const needle='\\end{'+name+'}',at=t.indexOf(needle,i);i=at<0?end:at+needle.length;continue;}
-        if(c.name==='begin'&&/^(?:tikzpicture|pgfpicture|picture|axis|circuitikz)$/.test(name)){embedded=true;continue;}
+        if(c.name==='begin'&&/^(?:tikzpicture|pgfpicture|picture|axis|circuitikz)$/.test(name)){
+          embedded=true;const needle='\\end{'+name+'}',finish=t.indexOf(needle,i);
+          if(finish>=0&&finish<end){if(name==='tikzpicture'){const preview=diagram(t.slice(i,finish),context);if(preview&&embeddedViews.length<16)embeddedViews.push(preview);}i=finish+needle.length;}continue;
+        }
         if(c.name==='begin'&&/^(?:subfigure|subtable|minipage)\*?$/.test(name)){
           const position=group(t,i,'[',']');if(position)i=position.end;
           const size=group(t,i);if(size){i=size.end;const d=dim(size.body);frames.push({env:name,from:graphics.length,width:d?.relative?Math.min(100,d.relative*(frame()?.width??parentWidth??100)):frame()?.width??parentWidth});}
@@ -140,6 +183,12 @@ export function figureView(block:SourceBlock):FigureView{
         continue;
       }
       if(c.name==='label'){const g=group(t,i);if(g)i=g.end;continue;}
+      if(c.name==='fbox'||c.name==='parbox'||boxNames.has(c.name)){
+        let at=i;if(boxNames.get(c.name)){const opt=group(t,at,'[',']');if(opt){if(!dim(opt.body))continue;at=opt.end;}}if(c.name==='parbox'){const opt=group(t,at,'[',']');if(opt)at=opt.end;const width=group(t,at);if(!width)continue;at=width.end;}
+        const outer=group(t,at);if(!outer||outer.end>end)continue;i=outer.end;let content=outer.body;
+        const nested=/^\\parbox\s*/u.exec(content.trim());if(nested){const clean=content.trim();const opt=group(clean,nested[0].length,'[',']'),width=group(clean,opt?.end??nested[0].length),body=width&&group(clean,width.end);if(body&&body.end===clean.length)content=body.body;}
+        const label=plainLabel(content,context);if(label&&embeddedViews.length<16)embeddedViews.push({kind:'box',text:label});else scan(outer.start+1,outer.end-1,frame()?.width??parentWidth,initialCaption,depth+1);continue;
+      }
       if(c.name==='subfloat'||c.name==='subcaptionbox'||c.name==='subfigure'){
         let subCaption:string|undefined,subWidth=frame()?.width??parentWidth;
         if(c.name==='subcaptionbox'){const ca=group(t,i);if(ca){i=ca.end;subCaption=ca.body.trim();}}
@@ -160,8 +209,9 @@ export function figureView(block:SourceBlock):FigureView{
     for(const f of frames)if(f.caption)for(const g of graphics.slice(f.from))g.caption??=f.caption;
   }
   scan(0,t.length);
-  const result:FigureView={graphics,caption};
+  for(const g of graphics)if(g.caption!==undefined)g.displayCaption=visualDisplayText(g.caption,context);
+  const result:FigureView={graphics,caption,displayCaption:caption===undefined?undefined:visualDisplayText(caption,context),...(embeddedViews.length?{embedded:embeddedViews}:{})};
   if(embedded)result.reason=graphics.length?'仅呈现可直接引用的局部图像；内嵌 TikZ/PGF 组合结构不自动执行或编译。':'内嵌 TikZ/PGF 图不自动执行或编译；可将其导出为 PDF、SVG 或 PNG 后用 includegraphics 引用。';
-  else if(!graphics.length)result.reason='未找到可直接解析的本地图像引用；复杂绘图命令和动态路径保留在英文源码。';
-  cache.set(block,result);return result;
+  else if(!graphics.length&&!embeddedViews.length)result.reason='未找到可直接解析的本地图像引用；复杂绘图命令和动态路径保留在英文源码。';
+  cache.set(block,{context:documentText,view:result});return result;
 }

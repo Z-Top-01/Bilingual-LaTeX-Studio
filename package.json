@@ -2,7 +2,7 @@
   "name": "bilingual-latex-studio",
   "displayName": "Bilingual LaTeX Studio 双语科研写作",
   "description": "Editable bilingual LaTeX. Mock offline. With endpoint consent, opening/saving or manual actions send needed prose/context, glossary/style and auth key to your chosen model; prose is not anonymized. Recipient, location, retention and fees depend on provider; no publisher collection/telemetry. Local memory retained indefinitely (manual removal). Optional PDF uses local Poppler/browser. See README/Privacy.",
-  "version": "0.2.7",
+  "version": "0.4.3",
   "publisher": "Z-Top-01",
   "icon": "public-assets/logo.png",
   "license": "MIT",
@@ -34,7 +34,7 @@
   "scripts": {
     "build": "node scripts/build.cjs",
     "check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts && node --test tests/marketplace-build.test.cjs tests/release-sync.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs",
+    "test": "node --import tsx --test tests/*.test.ts && node --test tests/marketplace-build.test.cjs tests/release-sync.test.cjs tests/webview.test.cjs tests/api-settings-ui.test.cjs tests/mathjax-extensions.test.cjs tests/mathjax-advanced-macros.test.cjs",
     "package": "node scripts/package-release.cjs",
     "test:integration": "node scripts/test-integration.cjs",
     "pretest": "npm run build",
@@ -48,7 +48,7 @@
     "commands": [
       {
         "command": "bilingualStudio.open",
-        "title": "双语 LaTeX Studio: 打开中文镜像",
+        "title": "双语 LaTeX Studio: 打开双语镜像",
         "icon": {
           "light": "media/icons/mirror-light.svg",
           "dark": "media/icons/mirror-dark.svg"
@@ -80,7 +80,7 @@
       },
       {
         "command": "bilingualStudio.moveWindow",
-        "title": "双语 LaTeX Studio: 将中文镜像移至独立窗口"
+        "title": "双语 LaTeX Studio: 将双语镜像移至独立窗口"
       },
       {
         "command": "bilingualStudio.showDiagnostics",
@@ -133,7 +133,7 @@
           "minimum": 200,
           "maximum": 3000,
           "default": 900,
-          "description": "英文缓冲区增量同步防抖（毫秒）。"
+          "description": "源稿增量同步等待（毫秒；保存时立即同步）。"
         },
         "bilingualStudio.glossary": {
           "type": "object",
@@ -156,7 +156,7 @@
             "Preserve author meaning, claims, qualifications, causal direction and any numerical evidence.",
             "Use concise natural academic English."
           ],
-          "description": "学术英文修订规则。"
+          "description": "学术翻译与修订风格规则。"
         },
         "bilingualStudio.autoWriteback": {
           "type": "boolean",

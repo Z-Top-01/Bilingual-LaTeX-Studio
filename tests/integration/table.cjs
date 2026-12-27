@@ -167,10 +167,14 @@ async function run(){
         sourceStart:start,sourceEnd:start+caption.length,baseHash:hash(caption),baseDocumentHash:hash(original),
         baseChinese:'old caption translation',text:'author unsaved caption draft',revision:1,savedAt:Date.now()});
       await controller.flushPersistence();await controller.reopenForTests();
-      const orphan=snapshot().blocks.find(b=>b.id===id);assert.ok(orphan);
-      assert.equal(orphan.status,'conflict');assert.equal(orphan.draft,'author unsaved caption draft');assert.equal(orphan.editable,false);
-      await send('retry',{documentUri:snapshot().documentUri,blockId:id});
-      assert.equal(snapshot().blocks.find(b=>b.id===id).draft,'author unsaved caption draft');
+      const orphan=snapshot().blocks.find(b=>b.draft==='author unsaved caption draft'&&b.status==='conflict');assert.ok(orphan);
+      // Legacy identity may not be used as a live row ID: unverified orphan
+      // rows receive a fresh UI identity, while the persisted draft keeps its ID.
+      assert.equal(orphan.draft,'author unsaved caption draft');assert.equal(orphan.editable,false);
+      assert.equal(controller.store.draft(snapshot().documentUri,id)?.text,'author unsaved caption draft');
+      await send('retry',{documentUri:snapshot().documentUri,blockId:orphan.id});
+      assert.equal(snapshot().blocks.find(b=>b.id===orphan.id).draft,'author unsaved caption draft');
+      assert.equal(controller.store.draft(snapshot().documentUri,id)?.text,'author unsaved caption draft');
       assert.equal(doc.getText(),original);noCalls();
     });
   }finally{

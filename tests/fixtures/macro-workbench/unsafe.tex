@@ -1,0 +1,19 @@
+\documentclass{article}
+\newcommand{\duplicatedformat}[1]{\mathbf{#1}}
+\renewcommand{\duplicatedformat}[1]{\mathbb{#1}}
+\newif\iffixtureflag
+\fixtureflagfalse
+\iffixtureflag
+\newcommand{\conditionalformat}[1]{\mathbf{#1}}
+\fi
+\newcommand{\dynamicformat}[1]{\csname #1\endcsname}
+% \newcommand{\commentonlyformat}[1]{\mathbf{#1}}
+\begin{document}
+A neutral unsafe fixture.
+
+\[\duplicatedformat{x}+\conditionalformat{x}+\dynamicformat{x}+\undefinedformat{x}\]
+
+\begin{verbatim}
+\verbatimonlyformat{x}
+\end{verbatim}
+\end{document}

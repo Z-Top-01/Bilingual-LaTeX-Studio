@@ -57,6 +57,10 @@ The synthetic Wiley-like fixture covers locally grouped layout declarations, ind
 
 Build the isolated TEST-ONLY candidate with `npm run package:test`. Run `npm run test:upgrade -- <older-TEST-ONLY.vsix> <candidate-TEST-ONLY.vsix>` to exercise real isolated VS Code restart and draft/history restoration across parser versions. It uses synthetic documents, a local test service, separate user-data and extensions directories, and never uses your daily credentials or manuscript. Retain both stable older and candidate test packages; this is distinct from the formal release workflow.
 
+## Mathematical macro compatibility regression
+
+Use `BLS_MATH_MACROS_ONLY=1` with the isolated TEST-ONLY VSIX and `npm run test:integration`. The synthetic fixture uses neutral mathematical identifiers, local preamble aliases and explicit project inheritance. It inspects actual formula previews, editable raw LaTeX, source/translation-memory preservation, and unsupported-macro fallback. No real manuscript or translation credential is used.
+
 ## Public documentation screenshots
 
 After installing dependencies and Playwright/Chromium, run `node scripts/create-public-screenshots.cjs` to reproduce the README interface screenshots from isolated synthetic fixtures (editor, visuals, API settings, side-by-side research workspace and stacked research tools). The screenshot script uses the actual local Webview assets and a mocked message bridge; it makes no real translation requests and does not open a manuscript or personal VS Code profile. Please keep this privacy boundary for future screenshots.
@@ -76,3 +80,7 @@ For a machine with a dedicated upload/staging folder, create a **local, untracke
 The formal packaging command automatically copies the validated release to that directory, preserving the exact filename, checking its SHA-256, and refusing to overwrite any different existing file. With no local config, packaging stays in the project release directory. The local config is excluded from both Git and VSIX packages. Do not route LOCAL or TEST-ONLY packages to an upload folder.
 
 For an already audited formal release, run `npm run release:sync -- --sha256 <audited-sha256>` (or use the receipt recorded by the packaging script). This synchronizes without rebuilding, changing the version, uploading, or touching any existing file of different content. Select only the stable, verified VSIX in the Marketplace uploader; refresh its file dialog if it was already open.
+
+Use `BLS_MATH_CONDITIONAL_ONLY=1` with the isolated TEST-ONLY VSIX to additionally exercise mixed-arity aliases and the distinction between a standalone `\newif` declaration and an actual conditional definition. Fixtures are neutral synthetic documents.
+
+For the general macro workbench and exact argument writeback, run `BLS_MACRO_WORKBENCH_ONLY=1` using the isolated TEST-ONLY VSIX. Fixtures contain generic synthetic documents only; tests must use Mock or isolated local simulated providers.

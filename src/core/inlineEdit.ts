@@ -4,7 +4,7 @@ import { formulaTargets,validateFormulaEdit } from "./formula";
 export interface InlineEdit {id:string;text:string}
 export interface InlineTarget {id:string;kind:"formula"|"number"|"symbol"|"reference"|"term";tex:string}
 type Local=InlineTarget&{atom:ProtectedAtom;start:number;end:number};
-const NUMBER=/^[+\-−±]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+\-−]?\d+)?(?:(?:[ \t~]|\\,)*(?:\\%|ms|us|μs|µs|ns|s|sec|seconds?|min|h|KiB|MiB|GiB|TiB|KB|MB|GB|TB|B|bytes?|req\/s|tok\/s|tokens?\/s|kHz|MHz|GHz|W|kW|J|kJ|pp|pts?|x|×|°C|fps|epochs?|minutes?|hours?|requests?|samples?|runs?|sequences?|percent|times|millions?|billions?|trillions?))?$/u;
+const NUMBER=/^[+\-−±]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[eE][+\-−]?\d+)?(?:(?:[ \t~]|\\,)*(?:\\%|\uFF05|ms|us|μs|µs|ns|s|sec|seconds?|min|h|KiB|MiB|GiB|TiB|KB|MB|GB|TB|B|bytes?|req\/s|tok\/s|tokens?\/s|kHz|MHz|GHz|W|kW|J|kJ|pp|pts?|x|×|°C|fps|epochs?|minutes?|hours?|requests?|samples?|runs?|sequences?|percent|times|millions?|billions?|trillions?))?$/u;
 const SYMBOL=/^[~<>=≤≥±×÷％＝＋－]$/u;
 const ESC_SYMBOL=/^\\[%$#_&~^,;:!/\-]$/u;
 const REFERENCE=/^(\\(cite|citep|citet|citealp|citeauthor|citeyear|citeyearpar|Citet|Citep|Citeauthor|ref|pageref|eqref|autoref|cref|Cref)(?:[ \t]*\[[^\]\r\n]*\])*[ \t]*\{)([A-Za-z0-9][A-Za-z0-9_.:/+\-]*(?:[ \t]*,[ \t]*[A-Za-z0-9][A-Za-z0-9_.:/+\-]*)*)(\})$/u;
@@ -40,7 +40,7 @@ function checkedLocal(b:SourceBlock,target:Local,replacement:string):string{
  if(target.kind==="number"){
   // User-facing percent input may omit the literal TeX escape; normalize only
   // one terminal unescaped percent, then reapply the strict numeric grammar.
-  if(replacement.endsWith("%")&&!replacement.endsWith("\\%"))replacement=replacement.slice(0,-1)+"\\%";
+  if(replacement.endsWith("%")&&!replacement.endsWith("\\%"))replacement=replacement.slice(0,-1)+(target.atom.text.endsWith("\uFF05")?"\uFF05":"\\%");
   if(!NUMBER.test(replacement))fail("invalid numeric value or unit");return replacement;
  }
  if(target.kind==="symbol"){

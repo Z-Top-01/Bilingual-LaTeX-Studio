@@ -50,3 +50,8 @@ public-assets/*.svg
 # Explicit machine-local release routing; never ship paths in a VSIX.
 release-sync.local.json
 **/*.local.json
+
+# User-local neutral regression documents, not bundled in public releases.
+examples/local-regression/**
+**/smart-macro-consent-v1/**
+**/smart-macro-display-v1/**

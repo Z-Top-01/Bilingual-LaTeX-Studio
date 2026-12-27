@@ -88,3 +88,378 @@ test("IEEE index text wrapper and ACM teaser retain meaningful abstract/keywords
  assert.equal(teaser.kind,"figure");assert.ok(!teaser.editable);
 });
 
+
+test("configuration and literal declarations never become reading cards, while nearby content remains",()=>{
+ const pre=String.raw`\documentclass{article}
+\usetikzlibrary{arrows.meta,positioning}
+\graphicspath{{images/}}
+\setcitestyle{numbers,square}
+\newcommand{\name}{Research name}
+\title{A readable title}
+\author{Ada Example}
+\begin{document}
+`;
+ const body=String.raw`\begin{abstract}
+Abstract evidence.
+\end{abstract}
+\section{Method}
+\graphicspath{{assets/}}
+\setcitestyle{numbers}
+\usetikzlibrary{calc}
+\newcommand*{\other}[1]{\textit{#1}}
+\DeclareMathOperator{\rankop}{rank}
+\newenvironment{demo}{\begin{quote}}{\end{quote}}
+\newtheorem{prop}{Proposition}[section]
+Ordinary readable evidence.
+
+\other{Meaningful invocation}
+
+\begin{figure}
+\includegraphics{example}
+\caption{Visual evidence}
+\end{figure}
+\[x+y\]
+\end{document}
+\newcommand{\after}{Never displayed}
+`;
+ const s=(pre+body).replace(/\n/g,"\r\n"),blocks=parse(s);
+ for(const b of blocks)assert.equal(s.slice(b.start,b.end),b.source);
+ for(const name of ["usetikzlibrary","graphicspath","setcitestyle","newcommand","DeclareMathOperator","newenvironment","newtheorem"]){
+  const declarations=blocks.filter(b=>b.source.includes("\\"+name));
+  assert.ok(declarations.length,name);assert.ok(declarations.every(b=>b.presentation?.hidden&&!b.editable),name);
+ }
+ for(const r of ["title","author","abstract","heading"])assert.ok(blocks.some(b=>b.presentation?.role===r&&!b.presentation.hidden),r);
+ assert.ok(blocks.some(b=>b.editable&&b.source.includes("Ordinary readable evidence")));
+ assert.ok(blocks.some(b=>!b.presentation?.hidden&&b.source.includes("Meaningful invocation")));
+ assert.ok(blocks.some(b=>b.kind==="figure"&&!b.presentation?.hidden));
+ assert.ok(blocks.some(b=>b.kind==="math"&&!b.presentation?.hidden));
+ const simple=parse("\nIndependent text.").find(b=>b.editable)!;
+ const decorated=parse(String.raw`\graphicspath{{assets/}}
+`+"Independent text.").find(b=>b.editable)!;
+ assert.equal(simple.source,decorated.source);assert.equal(modelText(simple),modelText(decorated));
+});
+test("non-reading classification does not suppress arbitrary unknown meaningful invocations or malformed declaration",()=>{
+ const s=String.raw`\newcommand{\name}{Safe fixed label}
+\name{}
+
+\unfamiliar{Meaningful evidence.}
+
+\newcommand{Unexpected declaration target}{Visible fallback}
+`;
+ const bs=parse(s);
+ assert.ok(bs.some(b=>b.presentation?.hidden&&b.source.startsWith("\\newcommand{\\name}")));
+ assert.ok(bs.some(b=>!b.presentation?.hidden&&b.source.includes("\\name{}")));
+ assert.ok(bs.some(b=>!b.presentation?.hidden&&b.source.includes("Meaningful evidence.")));
+ assert.ok(bs.some(b=>!b.presentation?.hidden&&b.source.includes("Visible fallback")));
+});
+
+test("literal conditional branches and top-level endinput never feed inactive text to translation",()=>{
+ const s=String.raw`\documentclass{article}
+\iffalse
+\title{Inactive title}
+\iftrue
+Ignored nested content.
+\fi
+\else
+\title{Visible title}
+\fi
+\begin{document}
+\iffalse
+\section{Inactive heading}
+% \fi commented delimiter
+\else
+\section{Visible heading}
+Visible paragraph.
+\fi
+
+\iftrue
+Visible true branch.
+\else
+Inactive else branch.
+\fi
+
+\endinput % ignore tail
+Inactive trailing paragraph.
+\end{document}
+`;
+ const bs=parse(s);
+ for(const b of bs)assert.equal(s.slice(b.start,b.end),b.source);
+ for(const phrase of ["Inactive title","Ignored nested content.","Inactive heading","Inactive else branch.","Inactive trailing paragraph."]){
+  assert.ok(bs.some(b=>b.source.includes(phrase)&&b.presentation?.hidden&&!b.editable),phrase);
+ }
+ for(const phrase of ["Visible title","Visible heading","Visible paragraph.","Visible true branch."]){
+  assert.ok(bs.some(b=>b.source.includes(phrase)&&b.editable&&!b.presentation?.hidden),phrase);
+ }
+ const fragment=parse(String.raw`Local readable phrase.
+\endinput
+Nonreading tail.
+`);
+ assert.ok(fragment.some(b=>b.editable&&b.source.includes("Local readable phrase.")));
+ assert.ok(fragment.some(b=>b.presentation?.hidden&&b.source.includes("Nonreading tail.")));
+});
+test("unresolved conditionals remain readonly; comments and literal examples do not create control flow",()=>{
+ const body=String.raw`\begin{document}
+\ifx\a\b
+\section{Unresolved heading}
+Unknown branch.
+\else
+Unknown alternative.
+\fi
+
+This text is ordinary.
+% \iffalse
+Another visible phrase.
+\end{document}
+`;
+ const bs=parse(body);
+ assert.ok(bs.some(b=>!b.editable&&!b.presentation?.hidden&&b.source.includes("Unresolved heading")&&b.source.includes("Unknown alternative.")));
+ assert.ok(bs.some(b=>b.editable&&b.source.includes("This text is ordinary.")));
+ const example=parse(String.raw`\begin{verbatim}
+\iffalse
+\endinput
+\end{verbatim}
+After literal block.
+`);
+ assert.ok(example.some(b=>b.editable&&b.source.includes("After literal block.")));
+ const malformed=parse(String.raw`\iffalse
+\section{Unclosed}
+No proof of selected branch.
+`);
+ assert.ok(malformed.every(b=>!b.editable));
+});
+
+test("explicit bilingual journal frontmatter pairs exact content without translating metadata, preserving body aliases",()=>{
+ const pre=String.raw`\documentclass{article}
+\title{离散样本的表示与验证}
+\entitle{Representation and Verification of Discrete Samples}
+\author{林文青}{Wenqing Lin1}{}
+\author{陈小竹}{Xiaozhu Chen}{2}
+\AuthorMark{林文青，陈小竹}
+\affiliation{离散数据实验室}
+\enaffiliation{Discrete Data Laboratory}
+\abstract{中文摘要：样本值为 $x+1$，见式~\ref{eq:sample}。}
+\enabstract{English Abstract: sample value $x+1$, see Eq.~\ref{eq:sample}.}
+\keywords{离散样本；数学表示；验证}
+\enkeywords{discrete samples; mathematical representation; verification}`;
+ const s=(pre+String.raw`
+\begin{document}
+\maketitle
+\section{正常正文}
+Independent body paragraph.
+
+Body example \entitle{A body label, not title}.
+\end{document}`).replace(/\n/g,"\r\n");
+ const b=parse(s);for(const x of b)assert.equal(s.slice(x.start,x.end),x.source);
+ const meta=b.filter(x=>x.presentation?.metadata),primary=meta.filter(x=>!x.presentation?.hidden),secondary=meta.filter(x=>x.presentation?.hidden);
+ assert.equal(primary.length,6);assert.equal(secondary.length,4);
+ assert.ok(meta.every(x=>!x.editable&&x.slots.length===0));
+ const title=primary.find(x=>x.presentation?.metadata?.family==="title")!;
+ assert.equal(title.presentation?.metadata?.zh,"离散样本的表示与验证");
+ assert.equal(title.presentation?.metadata?.en,"Representation and Verification of Discrete Samples");
+ assert.equal(title.presentation?.metadata?.sourceLanguage,"zh");
+ const authors=primary.filter(x=>x.presentation?.metadata?.family==="authors");
+ assert.equal(authors.length,2);assert.equal(authors[0].presentation?.metadata?.sourceLanguage,"shared");
+ assert.ok(authors[0].source.endsWith("{Wenqing Lin1}{}"));assert.ok(authors[1].presentation?.metadata?.zh?.endsWith(" 2"));
+ assert.ok(b.some(x=>x.source.includes("\\AuthorMark")&&x.presentation?.hidden));
+ const abstract=primary.find(x=>x.presentation?.metadata?.family==="abstract")!;
+ assert.ok(abstract.presentation?.metadata?.zh?.includes(String.raw`$x+1$`));
+ assert.ok(abstract.presentation?.metadata?.en?.includes(String.raw`\ref{eq:sample}`));
+ const body=b.find(x=>x.source.includes("A body label, not title"))!;assert.ok(body&&!body.presentation?.metadata&&!body.presentation?.hidden);
+ assert.ok(b.some(x=>x.editable&&x.source.includes("Independent body paragraph")));
+});
+test("complex and unmatched bilingual fields remain visible raw/readable, no guessed semantics or suppressed content",()=>{
+ const root=String.raw`\title{示例标题}
+\entitle{Example title}
+\abstract{普通摘要。}
+\enabstract{English \unknown{nonempty content}.}
+\enkeywords{An unmatched keyword}
+\begin{document}
+\section{正文}
+Useful body prose.
+\end{document}`;
+ const bs=parse(root);
+ assert.ok(bs.some(b=>b.source.includes("nonempty content")&&!b.presentation?.hidden&&!b.presentation?.metadata));
+ assert.ok(bs.some(b=>b.editable&&b.source.includes("普通摘要")));
+ const unmatched=bs.find(b=>b.source.includes("An unmatched keyword"))!;assert.equal(unmatched.presentation?.metadata?.paired,false);assert.equal(unmatched.presentation?.metadata?.shared,"An unmatched keyword");
+ const arbitrary=parse(String.raw`\title{Only an English title}
+\begin{document}
+\section{Method}
+Meaningful paragraph.
+
+\entitle{A user body macro}
+\AuthorMark{Body content}
+\end{document}`);
+ assert.ok(arbitrary.some(b=>b.editable&&b.source.includes("Only an English title")));
+ assert.ok(arbitrary.some(b=>b.source.includes("A user body macro")&&!b.presentation?.hidden&&!b.presentation?.metadata));
+ assert.ok(arbitrary.some(b=>b.source.includes("Body content")&&!b.presentation?.hidden));
+});
+test("paired body frontmatter environments and reversed language order are exact under both layouts",()=>{
+ const fixture=(layout:string)=>String.raw`\documentclass[`+layout+String.raw`]{article}
+\begin{document}
+\begin{frontmatter}
+\entitle{English title}
+\cntitle{中文标题}
+\begin{abstract}
+摘要正文 $a<b$。
+\end{abstract}
+\begin{enabstract}
+Abstract text $a<b$.
+\end{enabstract}
+\end{frontmatter}
+\section{Body}
+Ordinary content.
+\end{document}`;
+ for(const layout of ["onecolumn","twocolumn"]){
+  const source=fixture(layout),bs=parse(source);for(const b of bs)assert.equal(source.slice(b.start,b.end),b.source);
+  const t=bs.find(b=>b.presentation?.metadata?.family==="title"&&!b.presentation.hidden)!;
+  assert.equal(t.presentation?.metadata?.sourceLanguage,"en");assert.equal(t.presentation?.metadata?.zh,"中文标题");
+  const a=bs.find(b=>b.presentation?.metadata?.family==="abstract"&&!b.presentation.hidden)!;
+  assert.ok(a.presentation?.metadata?.zh?.includes("$a<b$"));
+  assert.ok(bs.some(b=>b.editable&&b.source.includes("Ordinary content.")));
+ }
+});
+test("locally redefined header aliases and fake declarations in body don't gain paired metadata authority",()=>{
+ const redefined=parse(String.raw`\newcommand{\entitle}[1]{\textbf{#1}}
+\title{中文标题}
+\entitle{English label}
+\begin{document}
+Ordinary body.
+\end{document}`);
+ assert.ok(!redefined.some(b=>b.presentation?.metadata));
+ const ambiguous=parse(String.raw`\title{中文标题}
+\entitle{English one}
+\entitle{English two}
+\begin{document}
+Ordinary body.
+\end{document}`);
+ assert.ok(!ambiguous.some(b=>b.presentation?.metadata));
+});
+
+test("unique literal metadata-storage declarations prove only exact frontmatter call shapes",()=>{
+ const source=String.raw`\documentclass{article}
+\newcommand{\entitle}[1]{\gdef\StoredEnglishTitle{#1}}
+\newcommand{\AuthorMark}[1]{\gdef\StoredMark{#1}}
+\renewcommand{\author}[3]{\gdef\StoredAuthorZh{#1}\gdef\StoredAuthorEn{#2}\gdef\StoredAuthorMark{#3}}
+\title{示例标题}
+\entitle{Example title}
+\author{林明}{Ming Lin}{1}
+\AuthorMark{林明}
+\begin{document}
+\section{正文}
+Ordinary body.
+
+\entitle{Body title-shaped invocation}
+\end{document}`;
+ const bs=parse(source);for(const b of bs)assert.equal(source.slice(b.start,b.end),b.source);
+ const title=bs.find(b=>b.presentation?.metadata?.family==="title"&&!b.presentation.hidden)!;
+ assert.equal(title.presentation?.metadata?.en,"Example title");
+ const author=bs.find(b=>b.presentation?.metadata?.family==="authors")!;
+ assert.equal(author.presentation?.metadata?.zh,"林明 1");assert.equal(author.presentation?.metadata?.en,"Ming Lin 1");
+ assert.ok(bs.some(b=>b.source.startsWith("\\AuthorMark{")&&b.presentation?.hidden));
+ assert.ok(bs.some(b=>b.source.includes("Body title-shaped invocation")&&!b.presentation?.metadata&&!b.presentation?.hidden));
+});
+test("unsafe declared counterpart and redefined English abstract stay visible raw, not paired",()=>{
+ for(const declaration of [
+  String.raw`\newcommand{\entitle}[1]{\input{#1}}`,
+  String.raw`\newcommand{\entitle}[1]{\gdef\StoredTitle{#1}\gdef\StoredOther{#1}}`,
+  String.raw`\newcommand{\entitle}[1]{\gdef\StoredTitle{#1}}
+\let\entitle\relax`
+ ]){
+  const source=declaration+String.raw`
+\title{示例标题}
+\entitle{Explicit fallback content}
+\begin{document}
+Ordinary body.
+\end{document}`,bs=parse(source);
+  assert.ok(!bs.some(b=>b.presentation?.metadata?.family==="title"));
+  assert.ok(bs.some(b=>b.source==="\\entitle{Explicit fallback content}"&&!b.presentation?.hidden&&!b.editable));
+ }
+ const redefine=String.raw`\newenvironment{enabstract}{\textbf{Start}}{\textbf{End}}
+\title{示例标题}
+\entitle{Example title}
+\begin{document}
+\begin{abstract}
+普通摘要。
+\end{abstract}
+\begin{enabstract}
+English abstract content.
+\end{enabstract}
+\section{正文}
+Ordinary body.
+\end{document}`,bs=parse(redefine);
+ assert.ok(!bs.some(b=>b.presentation?.metadata?.family==="abstract"));
+ assert.ok(bs.some(b=>b.source.includes("English abstract content.")&&!b.presentation?.hidden));
+});
+
+test("declared two-argument affiliation storage is paired, unproven adjacent groups are not consumed",()=>{
+ const base=String.raw`\title{中文标题}
+\entitle{English title}
+\affiliation{中文研究所}{English Institute}
+\begin{document}
+Body text.
+\end{document}`;
+ const declared=String.raw`\renewcommand{\affiliation}[2]{\gdef\StoredInstituteZh{#1}\gdef\StoredInstituteEn{#2}}`+"\n"+base;
+ const a=parse(declared).find(b=>b.presentation?.metadata?.family==="affiliations")!;
+ assert.equal(a.presentation?.metadata?.zh,"中文研究所");assert.equal(a.presentation?.metadata?.en,"English Institute");assert.ok(a.source.endsWith("{English Institute}"));
+ const unknown=parse(base);assert.ok(!unknown.some(b=>b.presentation?.metadata?.family==="affiliations"));
+});
+
+test("nested empty author marker is structural, substantive third argument remains raw visible",()=>{
+ const s=String.raw`\title{中文标题}
+\entitle{English title}
+\author{李乙}{Li YI2}{{ }}
+\author{王丙}{Wang BING}{Substantive author detail}
+\begin{document}
+Body paragraph.
+\end{document}`,bs=parse(s);
+ const b=bs.find(b=>b.presentation?.metadata?.family==="authors")!;
+ assert.equal(b.presentation?.metadata?.zh,"李乙");assert.equal(b.presentation?.metadata?.en,"Li YI2");
+ assert.ok(b.source.endsWith("{{ }}"));
+ assert.ok(bs.some(b=>b.source.endsWith("{Substantive author detail}")&&!b.presentation?.hidden&&!b.presentation?.metadata));
+});
+
+import {analyzeMacroHazards,proveMetadataStorage} from "../src/core/macroHazards";
+const doc=(pre:string,body:string)=>pre+"\n\\begin{document}\n"+body+"\n\\end{document}";
+test("private literal metadata stores do not poison independent body prose and nested math wrappers",()=>{
+ const pre=String.raw`\newcommand{\localword}[1]{\textbf{#1}}
+\newcommand{\localmix}[2]{\textit{#1} ($#2$)}
+\newcommand{\entitle}[1]{\gdef\StoredEnglishTitle{#1}}
+\newcommand{\AuthorMark}[1]{\gdef\StoredMark{#1}}
+\renewcommand{\author}[3]{\gdef\StoredAuthorZh{#1}\gdef\StoredAuthorEn{#2}\gdef\StoredAuthorMark{#3}}
+\title{中文标题}
+\entitle{English title}
+\author{林明}{Ming Lin}{}
+\AuthorMark{林明}`;
+ const s=doc(pre,String.raw`A normal \localword{clear phrase}, then \localmix{Visible text}{\epsilon<0.1}. Ordinary evidence.`);
+ const h=analyzeMacroHazards(s),p=proveMetadataStorage(s);
+ assert.deepEqual([...p.keys()],["entitle","AuthorMark","author"]);assert.equal(h.globalUnsafe,false);assert.ok(h.tainted.has("StoredEnglishTitle")&&!h.tainted.has("localword"));
+ const b=parse(s).find(b=>b.editable&&b.source.includes("A normal"))!;
+ assert.ok(b&&modelText(b).includes("clear phrase")&&modelText(b).includes("Visible text"));assert.ok(b.atoms.some(a=>a.text.includes(String.raw`\epsilon<0.1`)));
+ const role=doc(String.raw`\newcommand{\entitle}[1]{\gdef\@entitle{#1}}
+\title{中文标题}
+\entitle{English title}`,"Body.");
+ assert.ok(proveMetadataStorage(role).has("entitle"));assert.equal(analyzeMacroHazards(role).globalUnsafe,false);
+});
+test("live storage reads, aliases, collisions and arbitrary global assignment never acquire metadata-storage exemption",()=>{
+ const pre=String.raw`\newcommand{\localword}[1]{\textbf{#1}}
+\newcommand{\entitle}[1]{\gdef\StoredEnglishTitle{#1}}
+\title{中文标题}
+\entitle{English title}`;
+ for(const tail of [
+  String.raw`\StoredEnglishTitle`,
+  String.raw`\let\another\StoredEnglishTitle`,
+  String.raw`\let\another\entitle{x}`,
+  String.raw`\def\alias\entitle{x}`,
+  String.raw`\newcommand{\another}{\entitle{x}}`,
+  String.raw`\gdef\StoredEnglishTitle{Changed}`,
+ ]){
+  const s=doc(pre+"\n"+tail,"Body.");assert.ok(!proveMetadataStorage(s).has("entitle"),tail);assert.equal(analyzeMacroHazards(s).globalUnsafe,true,tail);
+ }
+ for(const declaration of [
+  String.raw`\newcommand{\entitle}[1]{\gdef\@title{#1}}`,
+  String.raw`\newcommand{\entitle}[1]{\gdef\section{#1}}`,
+  String.raw`\newcommand{\other}[1]{\gdef\StoredOther{#1}}`
+ ]){
+  const s=doc(declaration, String.raw`\entitle{x} \other{x}`);assert.equal(proveMetadataStorage(s).size,0,declaration);assert.equal(analyzeMacroHazards(s).globalUnsafe,true,declaration);
+ }
+});

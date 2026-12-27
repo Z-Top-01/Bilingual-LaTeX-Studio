@@ -1,0 +1,24 @@
+\documentclass{article}
+\usepackage{amsmath,mathtools,xparse}
+\newcommand{\vecx}[1]{\boldsymbol{#1}}
+\newcommand{\termx}[1]{\textbf{#1}}
+\newcommand{\mixedx}[2]{\emph{#1} ($#2$)}
+\newcommand{\namex}{Atlas Sample}
+\newcommand{\opaque}[1]{\raisebox{0.2ex}{#1}}
+\newcommand{\dynamicx}[1]{\csname mode#1\endcsname}
+\newcommand{\modeA}{Alpha}
+\DeclareMathOperator*{\argminx}{arg\,min}
+\DeclarePairedDelimiter{\absx}{\lvert}{\rvert}
+\NewDocumentCommand{\labelx}{O{Note}m}{\textit{#1}: \textbf{#2}}
+\begin{document}
+An ordinary neutral sample has \namex{} and \termx{a literal phrase, \emph{nested phrase}, and inline math $\dot{\vecx{x}}$}.
+
+Repeated \termx{same phrase} compares with \termx{same phrase}; \mixedx{small value}{\epsilon<0.1} and \opaque{read-only note}.
+
+Literals \verb|\vecx|, \verb*+a b+, \verb!x|y!, and escaped \% remain exact.
+
+The local math is $\absx{x}$, $\absx*{y}$, and $\argminx_{z} z^2$.
+\[\vecx{g}(t)=\begin{cases} \dot{\vecx{x}}(t), & t<1\\ \operatorname{diag}(1,2,3)\vecx{y}, & t\ge1\end{cases}\]
+
+Optional text \labelx{first value} and \labelx[Sample]{second value}. Unknown \dynamicx{A} and \notdeclared{raw only}.
+\end{document}

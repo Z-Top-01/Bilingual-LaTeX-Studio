@@ -180,3 +180,46 @@ test('precise 33-wrapper budget crossing preserves every untouched block mapping
    assert.deepEqual(relative(shifted),relative(old));
  }
 });
+
+test("proven custom islands preserve exact code/ref/default/delimiters and allow ordinary surrounding slots",()=>{
+ const pre=String.raw`\newcommand{\statusx}[2][Default label]{\textbf{#1}: #2}
+\newcommand{\codeword}[1]{\texttt{#1}}
+\newcommand{\refx}[1]{Equation~\ref{#1}}
+\def\splittext#1|#2;{\textbf{#1}: #2}
+\NewDocumentCommand{\startext}{s m}{\IfBooleanTF{#1}{\textbf{#2}}{\emph{#2}}}`;
+ const body=String.raw`The identifier \codeword{private\_identifier} remains unchanged. \statusx{Visible sentence}. \statusx[Explicit phrase]{Further evidence}. \refx{eq:private}. \splittext First phrase|Second sentence; \startext*{Critical result}.`;
+ const s=doc(body,pre),b=parse(s).find(b=>b.editable&&b.source.includes("private"))!;
+ assert.ok(b);for(const p of [...b.slots,...b.atoms])assert.equal(s.slice(p.start,p.end),p.text);
+ const mt=modelText(b);for(const hidden of ["private_identifier","private\\_identifier","eq:private","Default label","\\splittext","\\startext"])assert.ok(!mt.includes(hidden),hidden);
+ for(const visible of ["Visible sentence","Explicit phrase","Further evidence","First phrase","Second sentence","Critical result"])assert.ok(mt.includes(visible),visible);
+ const slot=b.slots.find(x=>x.text==="Visible sentence")!;
+ const r=validateRevision(s,b,[{slotId:slot.id,expectedOldText:slot.text,replacement:"Clear evidence"}]);
+ assert.equal(r.result,s.replace("Visible sentence","Clear evidence"));
+});
+test("conditional text proof only exposes common visible parameters and explicit tested optionals",()=>{
+ const pre=String.raw`\NewDocumentCommand{\chooser}{s m m}{\IfBooleanTF{#1}{\textbf{#2}}{\emph{#3}}}
+\NewDocumentCommand{\optionaltxt}{m o}{#1\IfValueT{#2}{ (#2)}}
+\newcommand{\statusx}[2][Default]{\textbf{#1}: #2}`;
+ const s=doc(String.raw`Public text. \chooser*{Branch alpha}{Private branch beta}. \optionaltxt{Visible argument}[Explicit optional]. \statusx{\unknown{opaque secret}}. Outside text.`,pre);
+ const b=parse(s).find(b=>b.editable&&b.source.includes("Public text"))!;
+ assert.ok(b);const mt=modelText(b);
+ for(const v of ["Private branch beta","Branch alpha","opaque secret","Default"])assert.ok(!mt.includes(v),v);
+ assert.ok(mt.includes("Public text")&&mt.includes("Visible argument")&&mt.includes("Explicit optional")&&mt.includes("Outside text"));
+});
+test("finite display-key values only, exact key syntax; unsafe or reassigned key panel never exposes secret value",()=>{
+ const pre=String.raw`\ExplSyntaxOn
+\keys_define:nn { demo / panel } { title .tl_set:N = \l_demo_title_tl, note .tl_set:N = \l_demo_note_tl }
+\NewDocumentCommand{\panel}{m}{\group_begin: \keys_set:nn { demo / panel } {#1} \textbf{\tl_use:N \l_demo_title_tl}:~\tl_use:N \l_demo_note_tl \group_end:}
+\ExplSyntaxOff`;
+ const source=doc(String.raw`\panel{title={Readable name},note={Visible note {locked group}}}`,pre);
+ const b=parse(source).find(b=>b.editable&&b.source.includes("\\panel"))!;
+ assert.ok(b);const mt=modelText(b);
+ assert.ok(mt.includes("Readable name")&&mt.includes("Visible note"));assert.ok(!mt.includes("title=")&&!mt.includes("locked group"));
+ const slot=b.slots.find(x=>x.text==="Readable name")!;
+ assert.equal(validateRevision(source,b,[{slotId:slot.id,expectedOldText:slot.text,replacement:"Clear name"}]).result,source.replace("Readable name","Clear name"));
+ for(const body of [String.raw`\panel{title={Secret \input{file}},note={Visible}}`,String.raw`\panel{unknown={Secret value},note={Visible}}`]){
+  assert.ok(!parse(doc(body,pre)).some(b=>b.editable&&b.slots.some(s=>s.text.includes("Secret"))),body);
+ }
+ const redefined=pre+"\n"+String.raw`\let\panel\relax`;
+ assert.ok(!parse(doc(String.raw`\panel{title={Private text},note={Visible}}`,redefined)).some(b=>b.editable&&b.slots.some(s=>s.text.includes("Private text"))));
+});

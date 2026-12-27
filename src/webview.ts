@@ -24,8 +24,8 @@ export function getStudioHtml(webview: vscode.Webview, extensionUri: vscode.Uri)
     `worker-src ${webview.cspSource} blob:`
   ].join('; '));
   const mathConfig = JSON.stringify({
-    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], processEscapes: true, processEnvironments: false, packages: ['base', 'ams','color','boldsymbol']},
-    loader: {load:['[tex]/color','[tex]/boldsymbol'],paths: {fonts: vendorUri}},
+    tex: {inlineMath: [['\\(', '\\)']], displayMath: [['\\[', '\\]']], processEscapes: true, processEnvironments: false, packages: ['base', 'ams','color','boldsymbol','enclose','braket','cancel']},
+    loader: {load:['[tex]/color','[tex]/boldsymbol','[tex]/enclose','[tex]/braket','[tex]/cancel'],paths: {fonts: vendorUri}},
     output: {font:'mathjax-tex'},
     options: {enableMenu: false, enableSpeech: false, enableBraille: false, skipHtmlTags:['script','noscript','style','textarea','pre','code']},
     startup: {typeset:false},
@@ -50,19 +50,33 @@ export function getStudioHtml(webview: vscode.Webview, extensionUri: vscode.Uri)
     </div>
   </div>
   <div class="controls">
+    <label class="direction-label">翻译方向 <select id="translation-direction" aria-describedby="direction-status"><option value="" hidden>请选择方向</option><option value="en-to-zh">英文源 → 中文镜像</option><option value="zh-to-en">中文源 → 英文镜像</option></select></label>
+    <label class="source-policy-label" title="决定保存原稿后是否主动更新另一侧镜像">原稿修改 <select id="source-edit-policy"><option value="sync">同步另一侧</option><option value="keep">仅修改原稿</option></select></label>
     <label class="mode-label">写回方式 <select id="mode"><option value="confirm">确认后写回</option><option value="auto">安全自动写回</option></select></label>
     <span class="file-control" id="file-control" hidden><button id="previous-file" type="button" title="上一个文件" aria-label="上一个文件">‹</button><label>文件 <select id="project-files"></select></label><button id="next-file" type="button" title="下一个文件" aria-label="下一个文件">›</button></span>
-    <label class="reading-control">阅读 <select id="reading-layout"><option value="zh">纯中文</option><option value="side">左右对照</option><option value="stack">上下对照</option></select></label>
+    <label class="reading-control">阅读 <select id="reading-layout"><option value="zh">目标镜像</option><option value="side">左右对照</option><option value="stack">上下对照</option></select></label>
     <button id="open-outline" type="button" title="章节及图表大纲">大纲</button>
+    <button id="open-macro-compatibility" type="button" title="管理仅用于中文镜像预览的宏兼容规则" aria-haspopup="dialog">宏兼容<span id="macro-compatibility-count" hidden></span></button>
     <button id="open-search" type="button" title="双语搜索">搜索</button>
     <button id="open-annotations" type="button" title="私人批注">批注</button>
-    <label class="source-toggle"><input type="checkbox" id="show-source"> 英文源码</label>
+    <label class="source-toggle"><input type="checkbox" id="show-source"> 原始源码</label>
     <label class="source-toggle"><input type="checkbox" id="show-diagnostics"> 诊断与锁定结构</label>
     <span id="provider-label" class="provider-label"></span>
   </div>
-  <div class="status-bar"><span id="document-status" role="status" aria-live="polite">正在连接工作区…</span><span id="translation-progress" hidden></span><span id="block-count"></span></div>
+  <div class="status-bar"><span id="document-status" role="status" aria-live="polite">正在连接工作区…</span><span id="translation-progress" hidden></span><span id="block-count"></span><span id="direction-status" role="status" aria-live="polite" hidden></span></div>
 </header>
 <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+<dialog id="macro-compatibility-dialog" class="macro-compatibility-dialog" aria-labelledby="macro-compatibility-heading">
+  <div class="macro-dialog-heading"><h2 id="macro-compatibility-heading">宏兼容</h2><button id="close-macro-compatibility" type="button" aria-label="关闭宏兼容">×</button></div>
+  <p class="macro-intro">本地预览规则不会修改 LaTeX 源代码，也不会增加源代码编辑权限。请检查声明及使用位置，再明确确认。仅按需翻译文本预览。</p>
+  <p id="macro-compatibility-status" role="status" aria-live="polite"></p>
+  <div id="macro-safe-recommendations" class="macro-recommended-panel" hidden><p id="macro-safe-count"></p><button id="macro-confirm-safe-batch" type="button" class="primary">一键采用安全推荐</button></div>
+  <div class="macro-compatibility-grid">
+    <section class="macro-candidate-navigation"><label for="macro-candidate-search">查找宏</label><input id="macro-candidate-search" type="search" placeholder="宏名称" autocomplete="off"><div id="macro-candidate-list" aria-label="待确认的宏" role="list"></div></section>
+    <section id="macro-candidate-detail" aria-label="宏预览规则"><p class="macro-intro">请选择一个宏查看声明、用法及预览规则。</p></section>
+  </div>
+  <section id="macro-retained-drafts" class="macro-retained-drafts" aria-label="保留的参数草稿" hidden></section>
+</dialog>
 <div id="workspace-view" class="workspace-view">
 <aside id="research-sidebar" class="research-sidebar" aria-label="论文导航与研究工具" hidden>
   <div class="sidebar-heading"><strong>论文工作台</strong><button id="close-sidebar" type="button" aria-label="关闭工作台">×</button></div>

@@ -20,7 +20,7 @@ async function activeDoc(controller:StudioController,project=false,resource?:vsc
       if(visible.length===1)doc=visible[0];
     }
     if(!isTex(doc)){
-      const selected=await vscode.window.showOpenDialog({title:'选择要打开中文镜像的 LaTeX 文件',openLabel:'打开中文镜像',canSelectMany:false,
+      const selected=await vscode.window.showOpenDialog({title:'选择要打开双语镜像的 LaTeX 文件',openLabel:'打开双语镜像',canSelectMany:false,
         canSelectFiles:true,canSelectFolders:false,filters:{'LaTeX':['tex']},defaultUri:vscode.workspace.workspaceFolders?.[0]?.uri});
       if(!selected?.length)return;
       doc=await vscode.workspace.openTextDocument(selected[0]);
@@ -28,10 +28,10 @@ async function activeDoc(controller:StudioController,project=false,resource?:vsc
     }
     if(!doc||!isTex(doc))return;
     if(project)await controller.openProject(doc);else await controller.openDocument(doc);
-  }catch(e){await vscode.window.showErrorMessage(e instanceof Error?e.message:'无法打开中文镜像');}
+  }catch(e){await vscode.window.showErrorMessage(e instanceof Error?e.message:'无法打开双语镜像');}
 }
 export async function activate(context:vscode.ExtensionContext){
-  if(!vscode.workspace.isTrusted)return Object.freeze({version:'0.2.7'});
+  if(!vscode.workspace.isTrusted)return Object.freeze({version:'0.3.0'});
   testing=typeof __BLS_TEST_BUILD__!=='undefined'&&__BLS_TEST_BUILD__&&(context.extensionMode===vscode.ExtensionMode.Test||Boolean(process.env.BLS_TEST_WORKSPACE&&process.env.BLS_TEST_REPORT&&process.env.BLS_TEST_PROJECT));
   const diagnosticChannel=vscode.window.createOutputChannel('Bilingual LaTeX Studio · API 诊断',{log:true});
   const diagnostics=new Diagnostics(diagnosticChannel);
@@ -46,7 +46,7 @@ export async function activate(context:vscode.ExtensionContext){
       const editor=vscode.window.activeTextEditor;
       if(!editor||editor.document.uri.scheme!=='file'||!(/\.tex$/i.test(editor.document.uri.fsPath))||
         (resource?.scheme==='file'&&resource.toString()!==editor.document.uri.toString())){
-        await vscode.window.showInformationMessage('请在当前英文 LaTeX 编辑器中选中需要重新翻译的段落。');return;
+        await vscode.window.showInformationMessage('请在当前源稿 LaTeX 编辑器中选中需要重新翻译的段落。');return;
       }
       try{await c.retranslateEnglishSelection(editor.document,editor.selections);}catch(e){await vscode.window.showErrorMessage(e instanceof Error?e.message:'无法重新翻译选区。');}
     }),
@@ -58,6 +58,6 @@ export async function activate(context:vscode.ExtensionContext){
     vscode.commands.registerCommand('bilingualStudio.moveWindow',()=>c.movePanelToWindow()),
     vscode.window.registerWebviewPanelSerializer('bilingualStudio.mirror',{async deserializeWebviewPanel(panel){c.restorePanel(panel);}})
   );
-  return testing?{controller:c}:Object.freeze({version:'0.2.7'});
+  return testing?{controller:c}:Object.freeze({version:'0.3.0'});
 }
 export function deactivate(){settingsPanel?.dispose();settingsPanel=undefined;controller?.dispose();controller=undefined;testing=false;}

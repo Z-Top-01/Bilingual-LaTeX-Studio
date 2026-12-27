@@ -1,4 +1,4 @@
-import { projectDisplayMacros, type DisplayMacros } from "./macros";
+import { projectDisplayMacros, oneArgMathTemplate, type DisplayMacros } from "./macros";
 import { hasLatexComments } from "./comment";
 import { hashText, parseSource, type SourceBlock, type EditSlot, type ProtectedAtom } from "./sourcemap";
 import type { ValidatedRevision } from "./safety";
@@ -171,6 +171,11 @@ function mathSignature(tex:string,form:Form,macros?:DisplayMacros):string[]|unde
       else if(c.name==="sqrt"){if(!requiredGroups(tex,c.end,1,true))return undefined;}
       else if(ONE_ARG.has(c.name)){if(!requiredGroups(tex,c.end,1))return undefined;}
       else if(TWO_ARG.has(c.name)){if(!requiredGroups(tex,c.end,2))return undefined;}
+      else if(oneArgMathTemplate(macros,c.name)!==undefined){
+        // The declaration is a validated static mathematical template. Keep
+        // the original invocation and validate its braced argument below.
+        if(!requiredGroups(tex,c.end,1))return undefined;
+      }
       else if(!NO_ARG.has(c.name)){
         const raw="\\"+c.name,projected=projectDisplayMacros(raw,macros,true);
         if(projected===raw||!mathSignature(projected,"inline"))return undefined;

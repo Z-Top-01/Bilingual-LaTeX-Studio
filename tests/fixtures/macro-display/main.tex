@@ -1,0 +1,25 @@
+\documentclass{article}
+\usepackage{amsmath,mathtools}
+\newcommand{\systemname}{Atlas Pipeline}
+\newcommand{\termx}[1]{\textbf{#1}}
+\newcommand{\mixed}[2]{\textit{#1} ($#2$)}
+\newcommand{\opaque}[1]{\raisebox{0.2ex}{#1}}
+\newcommand{\ve}[1]{\boldsymbol{#1}}
+\newcommand{\normx}[1]{\left\lVert #1\right\rVert}
+\newcommand{\braketx}[2]{\left\langle #1,#2\right\rangle}
+\newcommand{\enclosex}[1]{\left(#1\right)}
+\DeclareMathOperator*{\argminx}{argmin}
+\newcommand{\modeA}{\textbf{Alpha}}
+\newcommand{\modeB}{\textbf{Beta}}
+\newcommand{\dynamicmode}[1]{\csname mode#1\endcsname}
+\begin{document}
+The neutral system is \systemname. The term is \termx{balanced sample} and another \termx{balanced sample}.
+
+The mixed example is \mixed{small tolerance}{\epsilon<0.1}. The opaque example is \opaque{raw note}.
+
+A math vector $\ve{x}$ has norm $\normx{\ve{x}}$, paired notation $\braketx{x}{y}$ and enclosure $\enclosex{z}$.
+
+\[\argminx_{z} z^2=\begin{cases}0,&z=0\\1,&z\ne0\end{cases}\]
+
+The finite dynamic literal is \dynamicmode{A}. Unknown macro \notdeclared{stay raw} is protected.
+\end{document}

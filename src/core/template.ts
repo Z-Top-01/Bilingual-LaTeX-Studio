@@ -1,6 +1,8 @@
 import { stripLatexComments } from "./comment";
 export type PresentationRole="title"|"heading"|"author"|"affiliation"|"abstract"|"highlight"|"keywords"|"classification"|"structure"|"localPreview";
-export interface BlockPresentation {role:PresentationRole;hidden?:boolean;text?:string;appendix?:boolean;level?:number}
+export type BilingualMetadataFamily="title"|"authors"|"affiliations"|"abstract"|"keywords";
+export interface BilingualMetadata {family:BilingualMetadataFamily;group:string;zh?:string;en?:string;shared?:string;paired:boolean;sourceLanguage?:"zh"|"en"|"shared";continuation?:boolean}
+export interface BlockPresentation {metadata?:BilingualMetadata;role:PresentationRole;hidden?:boolean;text?:string;appendix?:boolean;level?:number;localTitle?:boolean;literalCode?:boolean}
 export const ENV_PRESENTATION:Record<string,PresentationRole>={
  abstract:"abstract",highlights:"highlight",keyword:"keywords",keywords:"keywords",IEEEkeywords:"keywords",IEEEabstract:"abstract"
 };
@@ -17,6 +19,11 @@ export const METADATA_COMMANDS:Record<string,{role:PresentationRole;args:number;
  orcidID:{role:"author",args:1,hidden:true},thanks:{role:"structure",args:1,hidden:true},
  tnotetext:{role:"structure",args:1,hidden:true},fntext:{role:"structure",args:1,hidden:true},cortext:{role:"structure",args:1,hidden:true},
  hypersetup:{role:"structure",args:1,hidden:true},setlength:{role:"structure",args:2,hidden:true},addtolength:{role:"structure",args:2,hidden:true},captionsetup:{role:"structure",args:1,hidden:true},pagestyle:{role:"structure",args:1,hidden:true},thispagestyle:{role:"structure",args:1,hidden:true},geometry:{role:"structure",args:1,hidden:true},fontsize:{role:"structure",args:2,hidden:true},
+ usetikzlibrary:{role:"structure",args:1,hidden:true},usepgfplotslibrary:{role:"structure",args:1,hidden:true},
+ graphicspath:{role:"structure",args:1,hidden:true},DeclareGraphicsExtensions:{role:"structure",args:1,hidden:true},
+ setcitestyle:{role:"structure",args:1,hidden:true},
+ tikzset:{role:"structure",args:1,hidden:true},pgfplotsset:{role:"structure",args:1,hidden:true},
+ definecolor:{role:"structure",args:3,hidden:true},colorlet:{role:"structure",args:2,hidden:true},
  journal:{role:"structure",args:1,hidden:true},date:{role:"structure",args:1,hidden:true},
  documentclass:{role:"structure",args:1,hidden:true},usepackage:{role:"structure",args:1,hidden:true},
  ccsdesc:{role:"classification",args:1},subjclass:{role:"classification",args:1},
@@ -50,6 +57,7 @@ export function metadataText(source:string,role:PresentationRole):string{
     continue;
    }
    if(name==="and"||name==="sep"||name==="\\"||name==="newline"){out+="; ";continue;}
+   if(name==="LaTeX"||name==="TeX"||name==="LaTeXe"){out+=name==="LaTeXe"?"LaTeX2e":name;continue;}
    if(m[1].length===1&&!/[A-Za-z@]/u.test(m[1])){out+=m[1];continue;}
    // Names wrapped in publisher macros such as fnm, sur, IEEEauthorblockN/A.
    out+=" ";continue;

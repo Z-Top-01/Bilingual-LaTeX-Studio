@@ -1,0 +1,14 @@
+\documentclass{article}
+\usepackage{amsmath}
+\newif\ifshowfigure
+\showfigurefalse
+\ifshowfigure
+\newcommand{\unsafealias}[1]{\mathbf{#1}}
+\else
+\newcommand{\unsafealias}[1]{\boldsymbol{#1}}
+\fi
+\begin{document}
+A neutral conditional case contains an ordinary symbol $z$.
+
+\[\unsafealias{x}\]
+\end{document}

@@ -2,13 +2,14 @@ import { stripLatexComments, hasLatexComments } from "./comment";
 import { parseSource, hashText, type SourceBlock } from "./sourcemap";
 import { formulaTargets } from "./formula";
 import type { ValidatedRevision } from "./safety";
+import {visualContext,visualColor,visualDisplayText,type VisualContext} from "./visualText";
 
 type Align = "left"|"center"|"right";
 type Rule = "top"|"mid"|"hline"|"bottom";
 export interface TableColumn {align:Align;leftRule?:boolean;rightRule?:boolean}
-export interface TableCell {id:string;tex:string;editable:boolean;colspan:number;rowspan:number;col:number;align?:Align;reason?:string}
-export interface TableRow {cells:TableCell[];ruleBefore?:Rule;ruleAfter?:Rule;partialRules?:Array<{start:number;end:number;kind:"cline"|"cmidrule"}>;partialRulesAfter?:Array<{start:number;end:number;kind:"cline"|"cmidrule"}>}
-export interface TableView {id:string;caption?:string;environment:string;style:"booktabs"|"grid"|"plain";columns:TableColumn[];rows:TableRow[];reason?:string}
+export interface TableCell {id:string;tex:string;editable:boolean;colspan:number;rowspan:number;col:number;align?:Align;reason?:string;background?:string;displayTex?:string}
+export interface TableRow {cells:TableCell[];background?:string;ruleBefore?:Rule;ruleAfter?:Rule;partialRules?:Array<{start:number;end:number;kind:"cline"|"cmidrule"}>;partialRulesAfter?:Array<{start:number;end:number;kind:"cline"|"cmidrule"}>}
+export interface TableView {id:string;caption?:string;displayCaption?:string;environment:string;style:"booktabs"|"grid"|"plain";columns:TableColumn[];rows:TableRow[];reason?:string}
 interface CellLocation extends TableCell {start:number;end:number;wholeStart:number;wholeEnd:number}
 interface RowLocation extends Omit<TableRow,"cells">{cells:CellLocation[]}
 interface LocatedTable extends Omit<TableView,"rows">{rows:RowLocation[];start:number;end:number}
@@ -95,7 +96,7 @@ function matchEnv(t:string,e:Env,end=t.length):Env|undefined{
   i=advance(t,i,end);
  }return undefined;
 }
-function columnSpec(spec:string,depth=0,tabulary=false):TableColumn[]{
+function columnSpec(spec:string,depth=0,tabulary=false,context:VisualContext=visualContext()):TableColumn[]{
  if(depth>8)why("列规格嵌套过深");
  const cols:TableColumn[]=[];let pendingRule=false,pendingAlign:Align|undefined;
  function add(align:Align,left=false,right=false){
@@ -109,6 +110,7 @@ function columnSpec(spec:string,depth=0,tabulary=false):TableColumn[]{
   const ch=spec[i++];
   if(ch==="|"){pendingRule=true;if(cols.length)cols[cols.length-1].rightRule=true;continue;}
   if(ch==="l"||ch==="c"||ch==="r"){add(ch==="l"?"left":ch==="c"?"center":"right");continue;}
+  if(Object.hasOwn(context.columns,ch)){i=required(spec,i).after;add(context.columns[ch]);continue;}
   if(tabulary&&/^[LCRJ]$/u.test(ch)){add(ch==="C"?"center":ch==="R"?"right":"left");continue;}
     if(ch==="p"||ch==="m"||ch==="b"){
    i=required(spec,i).after;add("left");continue;
@@ -124,7 +126,7 @@ function columnSpec(spec:string,depth=0,tabulary=false):TableColumn[]{
   if(ch==="*"){
    const n=required(spec,i),inner=required(spec,n.after);i=inner.after;
    const ns=raw(spec,n).trim();if(!/^[1-9]\d{0,2}$/.test(ns))why("无效的重复列数");
-   const repeated=columnSpec(raw(spec,inner),depth+1,tabulary);
+   const repeated=columnSpec(raw(spec,inner),depth+1,tabulary,context);
    const count=Number(ns);if(count*repeated.length+cols.length>MAX_COLUMNS)why("重复列数超出安全限制");
    for(let k=0;k<count;k++)for(const c of repeated)add(c.align,!!c.leftRule,!!c.rightRule);
    continue;
@@ -171,12 +173,12 @@ function findTables(t:string,start:number,end:number,out:Found[],captions:string
   i=advance(t,i,end);
  }
 }
-function tableHeader(t:string,e:Env,close:Env):{columns:TableColumn[];body:number}{
+function tableHeader(t:string,e:Env,close:Env,context:VisualContext):{columns:TableColumn[];body:number}{
  let i=e.end;
  if(e.name==="tabular*"||e.name==="tabularx"||e.name==="xltabular"||e.name==="tabulary")i=required(t,i,close.start).after;
  const pos=optional(t,i,close.start);if(pos)i=pos.after;
  const spec=required(t,i,close.start);
- return {columns:columnSpec(raw(t,spec),0,e.name==="tabulary"),body:spec.after};
+ return {columns:columnSpec(raw(t,spec),0,e.name==="tabulary",context),body:spec.after};
 }
 function kernelBounds(t:string,start:number,end:number):{start:number;end:number;interiorComment:boolean}{
  // Leading/trailing whitespace and complete comments are immutable. An interior comment
@@ -249,10 +251,11 @@ function safeCellKernel(t:string):boolean{
  }
  return d===0;
 }
-function cell(t:string,start:number,end:number,offset:number):CellLocation{
+function cell(t:string,start:number,end:number,offset:number,context:VisualContext):CellLocation{
  const wholeStart=start+offset,wholeEnd=end+offset;
- let k=kernelBounds(t,start,end),colspan=1,rowspan=1,align:Align|undefined,seenCol=false,seenRow=false;
- const readonly=(reason:string):CellLocation=>({id:"",tex:t.slice(k.start,k.end),editable:false,colspan,rowspan,col:0,align,reason,start:k.start+offset,end:k.end+offset,wholeStart,wholeEnd});
+ let k=kernelBounds(t,start,end),colspan=1,rowspan=1,align:Align|undefined,seenCol=false,seenRow=false,background:string|undefined;
+ const color=command(t,k.start,k.end);if(color?.name==="cellcolor"){const model=optional(t,color.end,k.end),g=required(t,model?.after??color.end,k.end);background=visualColor(raw(t,g),context,model&&raw(t,model));k=kernelBounds(t,g.after,k.end); }
+ const readonly=(reason:string):CellLocation=>({id:"",tex:t.slice(k.start,k.end),editable:false,colspan,rowspan,col:0,align,background,reason,start:k.start+offset,end:k.end+offset,wholeStart,wholeEnd});
  // Exact wrapper grammar; fixed arguments and braces stay outside the editable kernel.
  try{
   for(let depth=0;depth<4;depth++){
@@ -265,7 +268,7 @@ function cell(t:string,start:number,end:number,offset:number):CellLocation{
    let content:Group;
    if(c.name==="multicolumn"){
     if(seenCol)why("重复的跨列包装");seenCol=true;colspan=count;
-    const spec=required(t,i,k.end),columns=columnSpec(raw(t,spec));if(columns.length!==1)why("无效的跨列对齐");
+    const spec=required(t,i,k.end),columns=columnSpec(raw(t,spec),0,false,context);if(columns.length!==1)why("无效的跨列对齐");
     align=columns[0].align;content=required(t,spec.after,k.end);
    }else{
     if(seenRow)why("重复的跨行包装");seenRow=true;rowspan=count;
@@ -281,7 +284,7 @@ function cell(t:string,start:number,end:number,offset:number):CellLocation{
  if(k.interiorComment)return readonly("单元格含内部注释，保持只读");
  const tex=t.slice(k.start,k.end);
  if(hasLatexComments(tex)||!safeCellKernel(tex))return readonly("单元格含复杂或受保护 LaTeX，保持只读");
- return {id:"",tex,editable:true,colspan,rowspan,col:0,align,start:k.start+offset,end:k.end+offset,wholeStart,wholeEnd};
+ return {id:"",tex,editable:true,colspan,rowspan,col:0,align,background,start:k.start+offset,end:k.end+offset,wholeStart,wholeEnd};
 }
 function lineRange(t:string,c:Command,end:number,cols:number):{range:{start:number;end:number;kind:"cline"|"cmidrule"};after:number}{
  let i=c.end;const opt=optional(t,i,end);if(opt)i=opt.after;i=trivia(t,i,end);
@@ -290,14 +293,14 @@ function lineRange(t:string,c:Command,end:number,cols:number):{range:{start:numb
  if(!m||Number(m[1])<1||Number(m[2])<Number(m[1])||Number(m[2])>cols)why("表格部分横线范围无效");
  return {range:{start:Number(m[1])-1,end:Number(m[2])-1,kind:c.name as "cline"|"cmidrule"},after:g.after};
 }
-function parseRows(t:string,start:number,end:number,cols:number,offset:number):{rows:RowLocation[];style:"booktabs"|"grid"|"plain";caption?:string}{
+function parseRows(t:string,start:number,end:number,cols:number,offset:number,context:VisualContext):{rows:RowLocation[];style:"booktabs"|"grid"|"plain";caption?:string;reason?:string}{
  const rows:RowLocation[]=[];let pos=start,cellStart=start;let row:CellLocation[]=[];
- let pending:Rule|undefined,partial:NonNullable<TableRow["partialRules"]>=[],book=false,grid=false,caption:string|undefined;
+ let pending:Rule|undefined,partial:NonNullable<TableRow["partialRules"]>=[],book=false,grid=false,caption:string|undefined,background:string|undefined;
  function finish(cellEnd:number){
-  row.push(cell(t,cellStart,cellEnd,offset));
-  const r:RowLocation={cells:row};if(pending)r.ruleBefore=pending;if(partial.length)r.partialRules=partial;
+  row.push(cell(t,cellStart,cellEnd,offset,context));
+  const r:RowLocation={cells:row,background};if(pending)r.ruleBefore=pending;if(partial.length)r.partialRules=partial;
   rows.push(r);if(rows.length>MAX_ROWS)why("表格行数超出安全限制");
-  pending=undefined;partial=[];row=[];
+  pending=undefined;partial=[];row=[];background=undefined;
  }
  while(pos<end){
   // Rules, caption rows, and comments can occur between rows. Only recognized directives are
@@ -313,6 +316,7 @@ function parseRows(t:string,start:number,end:number,cols:number,offset:number):{
     if(c.name==="cline"||c.name==="cmidrule"){
      const g=lineRange(t,c,end,cols);partial.push(g.range);book ||= c.name==="cmidrule";grid ||= c.name==="cline";pos=g.after;cellStart=pos;continue;
     }
+    if(c.name==="rowcolor"){const model=optional(t,c.end,end),g=required(t,model?.after??c.end,end);background=visualColor(raw(t,g),context,model&&raw(t,model));pos=g.after;cellStart=pos;continue;}
     if(c.name==="addlinespace"){
      const g=optional(t,c.end,end);pos=g?.after??c.end;cellStart=pos;continue;
     }
@@ -333,7 +337,7 @@ function parseRows(t:string,start:number,end:number,cols:number,offset:number):{
   if(ch==="$"||t.startsWith("\\(",pos)||t.startsWith("\\[",pos)){const j=mathEnd(t,pos,end);if(!j)why("表格含未闭合的数学公式");pos=j;continue;}
   if(ch==="{"){const g=group(t,pos,end);if(!g)why("表格含未闭合分组");pos=g.after;continue;}
   if(ch==="}")why("表格含不匹配的右括号");
-  if(ch==="&"){row.push(cell(t,cellStart,pos,offset));if(row.length>MAX_COLUMNS)why("表格列数异常");pos++;cellStart=pos;continue;}
+  if(ch==="&"){row.push(cell(t,cellStart,pos,offset,context));if(row.length>MAX_COLUMNS)why("表格列数异常");pos++;cellStart=pos;continue;}
   if(ch==="\\"){
    const e=envAt(t,pos,end);
    if(e?.begin){const close=matchEnv(t,e,end);if(!close)why("单元格内嵌环境不完整");pos=close.end;continue;}
@@ -351,6 +355,7 @@ function parseRows(t:string,start:number,end:number,cols:number,offset:number):{
  if(pending)rows[rows.length-1].ruleAfter=pending;
  if(partial.length)rows[rows.length-1].partialRulesAfter=partial;
  const occupied=new Array<number>(cols).fill(0);
+ const sourceRows=rows.map(r=>r.cells.map(c=>({...c})));let overlap=false;
  rows.forEach((r,ri)=>{
   let col=0;const visible:CellLocation[]=[];
   for(const c of r.cells){
@@ -358,10 +363,10 @@ function parseRows(t:string,start:number,end:number,cols:number,offset:number):{
    c.col=col;c.id="r"+(ri+1)+"c"+(col+1);
    if(occupied[col]>ri){
     // LaTeX multirow uses an explicit empty placeholder in each covered physical column.
-    if(c.tex.trim()||c.colspan!==1||c.rowspan!==1)why("跨行单元格与本行非空内容重叠");
+    if(c.tex.trim()||c.colspan!==1||c.rowspan!==1)overlap=true;
    }else{
     for(let j=col;j<col+c.colspan;j++){
-     if(occupied[j]>ri)why("跨列/跨行区域重叠");
+     if(occupied[j]>ri)overlap=true;
      occupied[j]=ri+c.rowspan;
     }
     if(ri+c.rowspan>rows.length)why("跨行单元格伸出表格末行");
@@ -369,12 +374,17 @@ function parseRows(t:string,start:number,end:number,cols:number,offset:number):{
    }
    col+=c.colspan;
   }
-  if(col!==cols)why("数据行的单元格数量与列规格不一致");
+  if(col!==cols&&!occupied.slice(col).every(end=>end>ri))why("数据行的单元格数量与列规格不一致");
   r.cells=visible;
  });
+ if(overlap){
+  const reason="表格跨行结构冲突 · 按源码顺序只读预览";
+  rows.forEach((r,i)=>{let col=0;r.cells=sourceRows[i].map(c=>{const cell={...c,id:"r"+(i+1)+"c"+(col+1),col,rowspan:1,editable:false,reason};col+=c.colspan;return cell;});});
+  return {rows,style:book?"booktabs":grid?"grid":"plain",caption,reason};
+ }
  return {rows,style:book?"booktabs":grid?"grid":"plain",caption};
 }
-function locate(block:SourceBlock):LocatedTable[]{
+function locate(block:SourceBlock,context:VisualContext=visualContext()):LocatedTable[]{
  if(block.kind!=="table")return [];
  const t=block.source,found:Found[]=[],captions:string[]=[];
  try{findTables(t,0,t.length,found,captions);}catch(e){return [{id:"table-1",environment:"table",style:"plain",columns:[],rows:[],reason:e instanceof Error?e.message:"复杂表结构，保持只读",start:block.start,end:block.end}];}
@@ -382,8 +392,8 @@ function locate(block:SourceBlock):LocatedTable[]{
  return found.map((f,i)=>{
   const id="table-"+(i+1),start=f.env.start+block.start,end=f.close.end+block.start,caption=captions.length===1?captions[0]:captions[i];
   try{
-   const header=tableHeader(t,f.env,f.close),parsed=parseRows(t,header.body,f.close.start,header.columns.length,block.start);
-   return {id,environment:f.env.name,caption:parsed.caption??caption,style:parsed.style==="plain"&&header.columns.some(c=>c.leftRule||c.rightRule)?"grid":parsed.style,columns:header.columns,rows:parsed.rows,start,end};
+   const header=tableHeader(t,f.env,f.close,context),parsed=parseRows(t,header.body,f.close.start,header.columns.length,block.start,context);
+   return {id,environment:f.env.name,caption:parsed.caption??caption,style:parsed.style==="plain"&&header.columns.some(c=>c.leftRule||c.rightRule)?"grid":parsed.style,columns:header.columns,rows:parsed.rows,reason:parsed.reason,start,end};
   }catch(e){return {id,environment:f.env.name,caption,style:"plain",columns:[],rows:[],reason:e instanceof Error?e.message:"不支持的表格结构",start,end};}
  });
 }
@@ -392,15 +402,16 @@ export function editableCellRanges(block:SourceBlock){
  return locate(block).flatMap(t=>t.rows.flatMap(r=>r.cells.filter(c=>c.editable)
   .map(c=>[t.id,c.id,c.start-block.start,c.end-block.start,c.tex])));
 }
-const views=new WeakMap<SourceBlock,{source:string;hash:string;data:TableView[]}>();
-function publicView(x:LocatedTable):TableView{
+const views=new WeakMap<SourceBlock,{source:string;hash:string;context?:string;data:TableView[]}>();
+function publicView(x:LocatedTable,context:VisualContext):TableView{
  const {start:_s,end:_e,rows,...base}=x;
- return {...base,...(base.caption===undefined?{}:{caption:stripLatexComments(base.caption)}),rows:rows.map(r=>({...r,cells:r.cells.map(({start:_a,end:_b,wholeStart:_c,wholeEnd:_d,...c})=>({...c,tex:stripLatexComments(c.tex)}))}))};
+ return {...base,...(base.caption===undefined?{}:{caption:stripLatexComments(base.caption),displayCaption:visualDisplayText(base.caption,context)}),rows:rows.map(r=>({...r,cells:r.cells.map(({start:_a,end:_b,wholeStart:_c,wholeEnd:_d,...c})=>({...c,tex:stripLatexComments(c.tex),displayTex:visualDisplayText(c.tex,context)}))}))};
 }
-export function tableViews(block:SourceBlock):TableView[]{
+export function tableViews(block:SourceBlock,documentText?:string):TableView[]{
  if(!block||block.kind!=="table"||typeof block.source!=="string")return [];
+ if(documentText!==undefined){const prior=views.get(block);if(prior?.context===documentText&&prior.source===block.source&&prior.hash===block.rawHash)return JSON.parse(JSON.stringify(prior.data));const context=visualContext(documentText),baseline=locate(block);const data=locate(block,context).map((t,i)=>{const v=publicView(t,context);if(baseline[i]?.reason||JSON.stringify(baseline[i]?.columns)!==JSON.stringify(t.columns))for(const row of v.rows)for(const cell of row.cells){cell.editable=false;cell.reason??="Custom column definition: display-only until exact context-bound draft identity is supported.";}return v;});views.set(block,{source:block.source,hash:block.rawHash,context:documentText,data});return JSON.parse(JSON.stringify(data));}
  let v=views.get(block);
- if(!v||v.source!==block.source||v.hash!==block.rawHash){v={source:block.source,hash:block.rawHash,data:locate(block).map(publicView)};views.set(block,v);}
+ if(!v||v.context!==undefined||v.source!==block.source||v.hash!==block.rawHash){v={source:block.source,hash:block.rawHash,data:locate(block).map(t=>publicView(t,visualContext()))};views.set(block,v);}
  return JSON.parse(JSON.stringify(v.data)) as TableView[];
 }
 function sameBlock(a:SourceBlock,b:SourceBlock,shift:number):boolean{
@@ -420,12 +431,13 @@ function sameMeta(a:LocatedTable,b:LocatedTable):boolean{
  return a.id===b.id&&a.environment===b.environment&&a.caption===b.caption&&a.style===b.style&&a.reason===b.reason&&JSON.stringify(a.columns)===JSON.stringify(b.columns)&&a.rows.length===b.rows.length;
 }
 function sameCellShape(a:CellLocation,b:CellLocation):boolean{
- return a.id===b.id&&a.col===b.col&&a.colspan===b.colspan&&a.rowspan===b.rowspan&&a.align===b.align;
+ return a.id===b.id&&a.col===b.col&&a.colspan===b.colspan&&a.rowspan===b.rowspan&&a.align===b.align&&a.background===b.background;
 }
 export function validateTableCellEdit(source:string,claim:SourceBlock,tableId:string,cellId:string,newTex:string):ValidatedRevision{
  if(typeof source!=="string"||typeof tableId!=="string"||typeof cellId!=="string"||typeof newTex!=="string"||newTex.length>MAX_CELL)fail("invalid cell edit");
- const {block,all,index}=canon(source,claim),oldTables=locate(block),tab=oldTables.find(t=>t.id===tableId);
+ const {block,all,index}=canon(source,claim),oldTables=locate(block,visualContext(source)),tab=oldTables.find(t=>t.id===tableId);
  if(!tab||tab.reason)fail("table has unsupported or readonly structure");
+ const baseline=locate(block).find(t=>t.id===tableId);if(!baseline||baseline.reason||JSON.stringify(baseline.columns)!==JSON.stringify(tab.columns))fail("custom column declaration is display-only");
  const target=tab.rows.flatMap(r=>r.cells).find(c=>c.id===cellId);
  if(!target||!target.editable)fail("cell is missing or readonly");
  if(newTex.trim()!==newTex||/\r(?!\n)/u.test(newTex))fail("cell text must be trimmed");
@@ -439,14 +451,14 @@ export function validateTableCellEdit(source:string,claim:SourceBlock,tableId:st
  for(let i=0;i<all.length;i++)if(i!==index&&!sameBlock(all[i],nextAll[i],i>index?delta:0))fail("unrelated source block changed");
  const nextBlock=nextAll[index];
  if(nextBlock.kind!=="table"||nextBlock.start!==block.start||nextBlock.end!==block.end+delta)fail("table boundary changed");
- const nextTables=locate(nextBlock);
+ const nextTables=locate(nextBlock,visualContext(result));
  if(oldTables.length!==nextTables.length)fail("table count changed");
  let verified=false;
  for(let ti=0;ti<oldTables.length;ti++){
   const a=oldTables[ti],b=nextTables[ti];if(!sameMeta(a,b))fail("table caption, rule or column structure changed");
   for(let ri=0;ri<a.rows.length;ri++){
    const x=a.rows[ri],y=b.rows[ri];
-   if(x.ruleBefore!==y.ruleBefore||x.ruleAfter!==y.ruleAfter||JSON.stringify(x.partialRules)!==JSON.stringify(y.partialRules)||JSON.stringify(x.partialRulesAfter)!==JSON.stringify(y.partialRulesAfter)||x.cells.length!==y.cells.length)fail("table row structure changed");
+   if(x.background!==y.background||x.ruleBefore!==y.ruleBefore||x.ruleAfter!==y.ruleAfter||JSON.stringify(x.partialRules)!==JSON.stringify(y.partialRules)||JSON.stringify(x.partialRulesAfter)!==JSON.stringify(y.partialRulesAfter)||x.cells.length!==y.cells.length)fail("table row structure changed");
    for(let ci=0;ci<x.cells.length;ci++){
     const c=x.cells[ci],n=y.cells[ci];if(!sameCellShape(c,n))fail("table span or cell alignment changed");
     if(a.id===tableId&&c.id===cellId){

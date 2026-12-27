@@ -1,3 +1,78 @@
+# 0.4.3
+
+- 0.4.3 期刊双语元数据与清洁阅读： 在可独立证明的前导信息范围内，识别成对中英文标题、作者、单位、摘要和关键词并按当前阅读语言展示；现成对应内容不重复翻译。页眉标记、宏声明及排版控制默认保留在源码/诊断中；普通正文中未知宏不因名称相似而被隐藏。已呈现的宏不重复显示辅助卡片，未译内容提供简洁状态与按需原文入口。
+- 0.4.3 journal metadata and clean reading: locally proven paired Chinese/English frontmatter is shown once in the appropriate reading language with no redundant model requests. Author/affiliation groups are kept coherent, running marks and declarations stay in source/diagnostics, and meaningful unknown body macros remain accessible. Duplicate previews are suppressed; genuine untranslated or protected content has a concise, on-demand status.
+- Pairing and hiding require independent source/context proof; no model may silently hide or rewrite meaningful body content. Existing ordinary translation keys, local rule journals and drafts are retained.
+
+# 0.4.2
+
+- 0.4.2 宏兼容与双语编辑： 已验证宏调用的结构、代码、引用和数学内容保持保护；可证明的自然语言参数与外围正文进入正常翻译和精确写回，不再因某个静态宏而整段只读。当前静态显示证据优先于历史兼容预览，旧规则与缓存保留；未证明的宏仍安全只读。
+- 0.4.2 macro islands and bilingual editing: verified macro shells, code, references and mathematics remain protected while provable prose parameters and surrounding text become normal translation/edit slots. Current source-proven display takes priority over historical preview rules without deleting saved rules or unrelated memory. Unproven macros remain protected.
+- 已核验含默认值、显式可选参数、星号、成对/文字分隔参数与有限键值结构的译文投影；固定默认值和宏生成的冒号、括号、格式保留，显式文字使用精确译文槽。
+- Fresh translation responses cannot introduce unapproved obvious TeX control syntax or math delimiters. Existing memory keys and validation remain unchanged for previously supported blocks.
+
+# 0.4.1
+
+- 0.4.1 复杂宏兼容： 本地静态解析支持更多可选、星号和成对定界参数、有限 xparse 条件、自定义环境标题、字面代码、链接、自定义表列、行颜色与局部图文框。复杂动态 TeX 不执行；TikZ 提供有限的只读结构示意，未验证的列定义或宏不授予写回权限。
+- 0.4.1 complex macro compatibility: expanded local static parsing of optional, starred and paired arguments, bounded xparse conditions, custom environment headings, verbatim, inert links, custom table columns, row colors and bounded embedded boxes/diagrams. Arbitrary dynamic TeX is not executed; complex TikZ is only a labeled schematic, and unverified targets remain read-only.
+- 已确认的源结构冲突（如跨行单元格覆盖位置仍有非空数据）仅按源码顺序只读展示并注明，不自动修改；不完整参数调用保留原始公式入口。
+- Conflicting rowspan contents are retained in an explicitly labeled read-only source-order preview; incomplete macro arguments are not guessed or repaired automatically.
+- Added the pinned official MathJax `cancel.js` component and offline integrity verification. No new automatic API requests or source-write permissions.
+
+# 0.4.0
+
+- 修复包含中文、嵌套格式宏与行内公式的透明自定义宏在原位显示失败的问题；严格保留原文和保护标记。普通 verb/verb* 仅呈现字面代码，不展开其中的命令，不重复展示裸源码。
+- 新增可选智能宏兼容。默认关闭；明确允许当前配置接口后，仅发送匿名、有界的宏结构令牌，不含宏名、正文、公式/参数值、文件路径、术语或实际声明。先尝试本地确定性解析；只有可产生独立验证结果的未识别结构才提交批次。模型只返回严格枚举分类；本地验证通过的结果仅用于显示，不新增源码写回权限。
+- 按项目与定义指纹持久保存分类结果及已尝试记录，跨重启/模型切换避免重复付费；支持暂停、继续、撤销显示，拒绝不确定、动态和超界结果。已取消或可能已计费的请求不自动重试。
+- English: exact rich mixed-text/math macro and verb preview repair; optional endpoint-consented redacted structural classification with bounded local proof and immutable display-only cache. No model-generated TeX, source edits or automatic repeat of consumed requests.
+
+# 0.3.4
+
+- 修复导言区、宏定义、引用样式、图片路径与排版控制命令被自动宏预览误当作正文显示的回归；默认纯中文、左右对照和上下对照均不占用阅读空间。仅在显式源码或诊断模式查看原文。
+- 宿主仅允许真正阅读区内的宏调用进入预览、推荐及翻译操作；结构性声明仍用于解析，而不是发送给模型。真实正文、学术元数据、公式、图表、历史译文与安全编辑机制保留。
+- 区分仅导言区引用的文件与正文包含文件；隐藏可静态证明的无效条件分支与文档结束后的非阅读内容，保留真实学术元数据和宏解析证据。图表、单元格及图注的宏编辑保留安全本地参数操作，不请求翻译；既有草稿仍可恢复。
+- English: restore clean reading in all layouts; block hidden declaration/formatting macro previews, recommendations and requests at the host, keeping semantic parsing and visible content intact.
+
+# 0.3.3
+
+- 静态可证明的自定义宏默认本地识别与内联预览；独立动态定义不再一概否定不受影响的安全宏。无法证明作用范围、任意动态宏及未知结构仍保守保留。
+- 安全宏在原出现位置显示固定名称、文本格式及数学预览，不再要求逐个先配置参数数量；提供推荐规则的一键采用及可核验的选择性批量操作。原始源码、翻译缓存、已保存草稿及独立写回校验保持。
+- 补齐固定来源的离线 MathJax enclose/braket 扩展资源，并改进无外部 API 的宏预览模拟示例。
+- English: default local proven macro projections at the exact occurrence, narrower static dependency hazards with conservative unsupported fallback, and one-click safe recommendations rather than manual technical configuration.
+
+# 0.3.2
+
+- 支持显式选择中文源文→英文镜像或英文源文→中文镜像，中文与英文明确标识，并排阅读中文在左、英文在右。方向切换先恢复精确缓存，不自动整篇请求；保留旧英译中缓存键。
+- 编辑译文时明确选择“仅保存译文”（本地人工校正，不改源、不请求反向 API）或“同步原稿”（生成源文修改建议并确认）。宏参数同样可独立人工校正。
+- 原稿修改策略可选择同步另一侧或仅修改原稿；人工校正及旧译文在源变化时独立保留并标记未同步，无法核实的数据以历史内容复制，避免旧保护标记套用新值。
+- English: explicit source-to-target direction, direction-isolated memory, local-only author correction or confirmed semantic source proposals, source-only edit policy, and retained stale translations with exact source bindings.
+
+# 0.3.1
+
+- 中文修订框优先载入当前参数已验证的中文译文；明确保留已有草稿，无译文时提示按需翻译，不将英文当作中文。
+- 保存、撤销、重做或重新打开时，自定义纯文本宏仅从精确本地翻译记忆恢复当前参数译文；未命中不自动请求模型。保留原始参数写回和冲突保护。
+- English: prefill the Chinese revision editor with the verified current argument translation, preserving existing drafts. Restore matching persisted macro previews after undo, redo, and reload without sending new API requests.
+
+# 0.3.0
+
+- 新增宏兼容工作台，自动识别声明及候选本地预览；用户明确确认规则，按项目及声明签名指纹持久化，支持停用、撤销、失效重新确认。
+- 安全数学、文本/格式、排版和结构预览；只有用户明确选择翻译纯文本参数时才进入既有授权服务和缓存流程。
+- 独立证明的参数目标支持精确局部编辑，保留原始宏壳、其他参数和源码；先生成建议，再明确确认，草稿单独持久化并防止跨版本/跨窗口陈旧写回。
+- 不执行任意 TeX 或外部命令，未定义、动态、歧义及复杂受保护参数保守只读。原有翻译缓存与源码映射不因预览规则而改变。
+
+# 0.2.9
+
+- 支持静态零参数数学别名引用安全已声明的单参数宏及有界混合参数别名链，仍保留原 LaTeX 与翻译缓存身份。
+- 区分独立字面 `\newif` 开关声明和实际顶级条件：开关声明不再误屏蔽无关数学宏，不执行条件分支，动态/重复/不明确的定义仍保守回退。
+- English: resolve safe mixed-arity math aliases and distinguish literal `\newif` declarations from actual conditionals without executing TeX or changing translation-memory identity.
+
+# 0.2.8
+
+- 扩展明确声明的安全单参数数学宏的显示投影，例如 `\newcommand{\ve}[1]{\boldsymbol{#1}}`；支持嵌套字形和重音、有限宏引用，以及明确声明的数学运算符。行内和独立公式共享投影，已声明且可验证的本文件公式仍按原始 LaTeX 局部编辑。
+- 明确打开的论文工程支持从主导言区和安全的本地字面 `\input` 文件继承显示宏。导言变动刷新预览；继承仅用于显示，不改变正文解析、翻译缓存或写回验证。
+- 未定义、重复或动态定义及不支持的参数结构不会被推测或执行。保留原源文及安全回退。
+- English: render explicitly declared one-argument mathematical aliases and literal operator names, including bounded project-preamble inheritance, without changing source TeX or translation-cache identity.
+
 # 0.2.7
 
 - 网页视图重新连接、草稿恢复及重新编辑时，严格保持原有目标身份；没有可靠映射证据的历史草稿继续作为只读冲突保留，不能通过待保存消息重新生成身份。

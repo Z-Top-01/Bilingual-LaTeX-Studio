@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import type {ProviderUsageEvent,UsagePhase} from '../core/provider';
 type CacheEvent={stage:'cache';count:number};
 type StoredEvent=ProviderUsageEvent|CacheEvent;
-const PHASES=new Set<UsagePhase>(['translate','revise','create-prose','polish']);
+const PHASES=new Set<UsagePhase>(['translate','revise','create-prose','polish','macro-compatibility']);
 const UUID=/^[a-f0-9-]{36}$/u;
 const integer=(x:unknown):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=0;
 export interface UsageSummary {
@@ -47,7 +47,7 @@ export class UsageStore {
   async flush(){await Promise.allSettled([...this.pending]);}
   async summary():Promise<UsageSummary>{
     await this.flush();
-    const summary:UsageSummary={attempts:0,successes:0,failures:0,cancelled:0,cacheHits:0,pendingOrUnrecorded:0,knownUsageAttempts:0,byPhase:{translate:0,revise:0,'create-prose':0,polish:0}};
+    const summary:UsageSummary={attempts:0,successes:0,failures:0,cancelled:0,cacheHits:0,pendingOrUnrecorded:0,knownUsageAttempts:0,byPhase:{translate:0,revise:0,'create-prose':0,polish:0,'macro-compatibility':0}};
     let names:string[]=[];try{names=await fs.readdir(this.directory)}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
     const events=new Map<string,{start?:UsagePhase;finish?:Extract<ProviderUsageEvent,{stage:'finish'}>}>();
     for(const name of names){

@@ -44,3 +44,15 @@ The translation-memory backup contains saved content-addressed cache keys and tr
 
 **Do not enable the old and the new editions concurrently.** They share command/configuration namespaces and a mirror Webview type, even if the Publisher IDs differ. For rollback, close and disable the Marketplace edition first; reload VS Code and re-enable the old edition. Different extension IDs have independent installation and extension-owned storage. If the full extension ID is identical, VS Code treats the Marketplace edition as an update of that same extension, not a parallel installation. Do not overwrite the old installation if you need two independent installations.
 
+
+### 宏兼容记录（0.3.0） / Macro compatibility records
+
+兼容规则与用户输入的宏参数草稿独立保存在扩展本地存储中，按项目和源身份进行校验，不写入论文或翻译记忆文件。变更声明或参数结构后，请重新确认规则；发生身份冲突的旧草稿仍可复制、核对和明确放弃，不能自动绑定新目标。迁移现有安装时保留扩展的原有本地存储，不需要清空翻译记录。
+
+Macro compatibility rules and parameter drafts are local, separate from manuscript and translation-memory files. Changed declarations or signatures require reconfirmation; stale drafts remain available for copying or explicit discard, not automatic rebinding. Preserve the existing extension storage when upgrading.
+
+### 0.3.2 翻译方向及人工校正 / Translation direction and author correction
+
+旧版未记录方向的草稿、作者译文及永久缓存仍解释为 English source → Chinese mirror。新中文原稿方向拥有独立的语义缓存与持久草稿绑定。升级保留旧记录不清空；独立人工译文与其源身份保存在工作区扩展状态，不等同于全局模型翻译记忆备份。
+
+Legacy records without a direction remain English-source to Chinese-mirror. Reverse translation has a separate cache identity and draft binding. Preserve workspace extension storage for local correction history; ordinary translation-memory exports do not substitute for that storage.

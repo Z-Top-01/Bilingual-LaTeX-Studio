@@ -20,7 +20,7 @@ export function cacheKey(config:Pick<ProviderConfig,"mode">|ProviderConfig,input
   const count=input.text.match(LOCK_RX)?.length??0;
   if(lockKinds!==undefined&&lockKinds.length!==count)throw new Error("Translation lock mapping does not match canonical text.");
   const shape=lockKinds===undefined?(count?null:[]):Array.from(lockKinds);
-  return sha(["translation-memory",2,"en->zh-CN","source-map-LOCK-v1",
+  return sha(["translation-memory",2,input.direction==="zh-to-en"?"zh-CN->en":"en->zh-CN","source-map-LOCK-v1",
     config.mode==="mock"?"mock":"real",input.text,input.context??"",shape]);
 }
 
@@ -28,6 +28,7 @@ export function cacheKey(config:Pick<ProviderConfig,"mode">|ProviderConfig,input
  * never add current provider settings or API keys. This function intentionally performs
  * no normalization beyond the original v1 trim, Boolean and key sort. */
 export function legacyCacheKey(config:LegacyConfig|ProviderConfig,input:TranslationInput):string{
+  if(input.direction==="zh-to-en")throw new Error("Reverse translations have no legacy cache identity.");
   const payload=[
     "translation",1,"faithful-academic-translation-v1",
     config.mode,config.baseUrl.trim(),config.model.trim(),Boolean(config.jsonMode),

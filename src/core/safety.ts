@@ -16,7 +16,7 @@ export function checkReplacement(s:string):void {
   if(typeof s!=="string"||s.length>16384)fail("invalid replacement text");
   // Model-generated prose never introduces TeX, control codes, math, numeric evidence,
   // new line boundaries, or markup-like atoms. Ordinary punctuation/UTF-8 letters are allowed.
-  if(/[\\{}$%#&_^~<>=≤≥±×÷％＝＋－\[\]\r\n\t\u0000-\u001F\u007F-\u009F\u2028\u2029\uFEFF]/u.test(s)||/\p{N}/u.test(s)||s.includes("[[LOCK_"))fail("replacement introduces protected syntax, data or line boundary");
+  if(/[\\{}$%#&_^~<>=≤≥±×÷％＝＋－\[\]\r\n\t\u0000-\u001F\u007F-\u009F\u2028\u2029\uFEFF]/u.test(s)||/\p{N}|\uFF05/u.test(s)||s.includes("[[LOCK_"))fail("replacement introduces protected syntax, data or line boundary");
   if(/[\uD800-\uDFFF]/u.test(s))fail("replacement contains an unpaired surrogate");
 }
 export function canonicalBlock(text:string,claimed:SourceBlock):SourceBlock {

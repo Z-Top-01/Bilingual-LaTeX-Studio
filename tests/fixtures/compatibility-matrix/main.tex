@@ -1,0 +1,106 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm,cancel,xcolor,booktabs,array,colortbl,multirow,hyperref,xparse,tikz}
+\definecolor{palegray}{HTML}{EDF1F5}
+\newcommand{\identityq}[1]{#1}
+\newcommand{\fieldx}{\mathbb{R}}
+\newcommand{\boldx}[1]{\bm{#1}}
+\newcommand{\normz}[2][2]{\left\lVert #2\right\rVert_{#1}}
+\newcommand{\pairz}[2]{\left\langle #1,#2\right\rangle}
+\newcommand{\markz}[1]{\colorbox{yellow!25}{$\displaystyle #1$}}
+\newcommand{\labelz}{Atlas Sample}
+\newcommand{\wordz}[1]{\textbf{#1}}
+\newcommand{\codez}[1]{\texttt{#1}}
+\newcommand{\mixz}[2]{\textit{#1} ($#2$)}
+\newcommand{\prefixz}[2]{\textbf{#1}. #2}
+\newcommand{\stackz}[2]{\shortstack{#1\\#2}}
+\newcommand{\boxedz}[2][.8\linewidth]{\fbox{\parbox{#1}{\centering #2}}}
+\newcommand{\refz}[1]{Equation~\ref{#1}}
+\newcommand{\colorz}[1]{\textcolor{red!70!black}{#1}}
+\newcommand{\tagz}[1]{\tag{#1}}
+\providecommand{\fallbackz}[1]{\emph{#1}}
+\newcommand{\nestedz}[1]{\normz[\infty]{\boldx{#1}}}
+\DeclareMathOperator*{\minz}{arg\,min}
+\DeclarePairedDelimiter{\absz}{\lvert}{\rvert}
+\NewDocumentCommand{\seqz}{s O{n} m}{\IfBooleanTF{#1}{\left(#3_{#2}\right)_{#2\geq1}}{(#3_{#2})_{#2\geq1}}}
+\NewDocumentCommand{\starz}{s m}{\IfBooleanTF{#1}{\textbf{#2}}{\emph{#2}}}
+\NewDocumentCommand{\optz}{O{Default note} m o}{\textbf{#1}: #2\IfValueT{#3}{ (#3)}}
+\NewDocumentCommand{\parz}{d() m}{\IfValueT{#1}{\textit{#1}: }#2}
+\newtheorem{claimz}{Observation}
+\newenvironment{reviewz}[1][Default review]{\begin{quote}\textbf{#1.}\ }{\end{quote}}
+\NewDocumentEnvironment{resultz}{O{Default result}}{\begin{center}\begin{minipage}{0.9\linewidth}\textbf{#1.}\ }{\end{minipage}\end{center}}
+\newcolumntype{Z}[1]{>{\centering\arraybackslash}p{#1}}
+\newcolumntype{W}[1]{>{\raggedright\arraybackslash}p{#1}}
+\def\rawz#1{\mathbf{#1}}
+\let\aliasz\rawz
+\def\fracz#1/#2;{\frac{#1}{#2}}
+\gdef\globalz{Global sample phrase}
+\newif\ifflagz
+\flagztrue
+\newcommand{\branchz}{\ifflagz Bright branch\else Dim branch\fi}
+\title{The \labelz{} Notebook and \LaTeX{} compatibility}
+\author{Synthetic Team}
+\begin{document}
+\maketitle
+\begin{abstract}
+ABSTRACTZ. The \wordz{sample label} and \mixz{small tolerance}{\epsilon<0.1} occur once.
+\end{abstract}
+\section{General syntax}
+CASEA. Fields $\fieldx$, $\aliasz{x}$, $\nestedz{y}$, $\seqz{a}$, $\seqz[i]{b}$, $\seqz*{c}$.
+
+CASEB. \wordz{Nested \fallbackz{useful phrase} inside} and \codez{sample\_key}. \globalz; \branchz. {\renewcommand{\labelz}{Local Sample}\labelz{} inside.} \labelz{} outside.
+
+CASEC. \starz{Ordinary phrase}. \starz*{Bold phrase}. \optz{Bare note}. \optz[New note]{Other note}[Final note]. \parz(Parenthetical note){Main note}.
+
+\begin{claimz}[Exact heading]\label{cl:one}
+CLAIMZ body $\normz{x}$.
+\end{claimz}
+\begin{reviewz}[Review heading]
+REVIEWZ body and \colorz{marked phrase}.
+\end{reviewz}
+\begin{reviewz}DEFAULTREVIEWZ body.\end{reviewz}
+\begin{resultz}[Result heading]
+RESULTZ body.
+\[
+\markz{\minz_{x\in\fieldx}f(x)}
+\]
+\end{resultz}
+\begin{equation}\label{eq:sample}
+q=\begin{cases}0,&t=0,\\1,&t>0\end{cases}\tagz{Q}
+\end{equation}
+\[
+\absz*{\fracz a+b/c+d;} +\cancelto{0}{x}+\pairz{u}{v}
+\]
+CASED. Reference \refz{eq:sample}; \url{https://example.invalid/data?a=1&b=2}; \href{https://example.invalid/info}{inert link text}. Literal \verb|\wordz{x}| and \verb*|100% {raw} #1|. Symbol \textbackslash.
+\begin{verbatim}
+\newcommand{\fakez}[1]{Do not execute #1}
+% literal code line
+\end{verbatim}
+\begin{figure}
+\boxedz{\wordz{First stage} $\longrightarrow$ \wordz{Second stage}\\[8pt]\mixz{Box tolerance}{\epsilon_t}}
+\caption{\prefixz{Box caption}{Exact caption text $x$}}
+\end{figure}
+\begin{table}
+\caption{\prefixz{Data caption}{All values synthetic}}
+\begin{tabular}{Z{2cm}W{3cm}c}
+\toprule
+\wordz{Method}&\wordz{Sample}&\wordz{Check}\\
+\midrule
+\multirow{2}{*}{Base}&\stackz{Tiny sample}{More sample}&42.1\\
+&\colorz{Warning label}&39.5\\
+\rowcolor{palegray}\wordz{New method}&\mixz{Bounded value}{\epsilon<0.1}&35.0\\
+\multicolumn{3}{c}{A clear note}\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}
+\begin{tikzpicture}[node distance=2cm]
+\node[draw] (a) {Start};
+\node[draw,right=of a] (b) {Finish};
+\draw[->] (a) -- (b);
+\end{tikzpicture}
+\caption{Simple vector diagram}
+\end{figure}
+CASEIDENTITY. The math $\identityq{x_i+\alpha}$ remains visible, while \unknownwrapper{unverified phrase} stays safely opaque.
+
+CASEE. Two \wordz{same phrase} and \wordz{same phrase}. An unknown \notdeclared{sample} stays safely literal.
+\end{document}

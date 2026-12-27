@@ -1,0 +1,21 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb}
+\newcommand{\ve}[1]{\boldsymbol{#1}}
+\newcommand{\aliasvec}[1]{\ve{#1}}
+\begin{document}
+A synthetic symbol paragraph uses $\ve{x}$, $\dot{\ve{A}}$ and $z$.
+
+\begin{equation}
+\ve{p}=\operatorname{diag}(a,b)
+\end{equation}
+
+\[
+f(t)=\begin{cases}\ve{u},&t=0\\\ve{v},&t=1\end{cases}
+\]
+
+\[\aliasvec{w}\]
+
+\[\unverifiedfixturemacro{x}\]
+
+\input{child}
+\end{document}

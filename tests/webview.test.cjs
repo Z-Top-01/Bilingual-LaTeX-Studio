@@ -791,6 +791,49 @@ test('browser: static math aliases render bold Greek, matrix and raw macro edito
   assert.equal((await messagesFor(page,'formulaEdit')).length,0);assert.deepEqual(outside,[]);
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
+test('browser: declared unary and zero-argument math aliases and literal operators project in raw formula draft without guessing',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:900,height:1000}});
+  await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});
+  await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const t=String.raw;
+  // Host transports only declared, validated static templates. #1 is a single
+  // bounded argument and #0 an explicitly declared, fully projected static math expression.
+  const macros={'ve#1':t`{\boldsymbol{#1}}`,'hv#1':t`{\widehat{{\boldsymbol{#1}}}}`,'diag#0':t`{\operatorname{diag}}`,'firstmark#0':t`{\dot{{\boldsymbol{x}}}}`,'secondmark#0':t`{\ddot{{\boldsymbol{x}}}}`,'chainzero#0':t`{\hat{{\bar{{\dot{{\boldsymbol{x}}}}}}}}`,'chainunary#1':t`{\hat{{\bar{{\dot{{\boldsymbol{#1}}}}}}}}`,'toodeep#0':'{'.repeat(14)+'x'+'}'.repeat(14),'toodeepunary#1':'{'.repeat(14)+'#1'+'}'.repeat(14),'deepbare':'{'.repeat(8)+'x'+'}'.repeat(8),'normx#1':t`{\left\lVert{#1}\right\rVert}`,'setx#1':t`{\left\{{#1}\right\}}`,'opstar#0':t`{\operatorname*{arg\,min}}`,'thinmark#0':t`{\,\mathrm{d}}`,'badleft#1':t`{\left({#1}}`,'badhtml#0':t`{<img>}`,'badzero#0':t`{\href{https://example.invalid}{x}}`,'badbrace#0':t`{\dot{x}}}`,'placeholder#0':t`{\boldsymbol{#1}}`,'unknownbody#0':t`{\NonexistentAlias{x}}`,'bad#1':t`{\href{https://example.invalid}{#1}}`,mat:t`{\begin{bmatrix}1&0\\0&2\end{bmatrix}}`};
+  const original=t`\firstmark`,projected=t`{\dot{{\boldsymbol{x}}}}`;
+  const para=block({id:'parameter-alias',source:'Example $'+original+'$.',chinese:'Example [[LOCK_a1]].',displayMacros:macros,atoms:[{id:'a1',kind:'math',text:'$'+original+'$',displayText:'$'+projected+'$'}],formulas:[{id:'a1',tex:original,displayTex:projected,display:false,editable:true}]});
+  await send(page,snap(para,1));
+  await page.waitForFunction(()=>document.querySelector('.zh-text .math[data-math-rendered="true"] svg'));
+  assert.equal(await page.locator('.zh-text .math').getAttribute('data-copy-text'),'$'+projected+'$');
+  await page.locator('[data-formula-id="a1"]').dblclick();
+  const editor=page.locator('.formula-editor'),preview=page.locator('.formula-preview-node');assert.equal(await editor.inputValue(),original);
+  const valid=[t`\dot{\ve{A}}+\hv{\alpha}+\diag(X)+\ve{\frac{1}{x}}`,t`\begin{cases}\ve{x},&x>0\\\diag(X),&x\leq 0\end{cases}+\mat`,t`\ve y+\ve\beta+\boldsymbol{z}`,t`\firstmark+\secondmark{}+\diag(X)`,t`\ve{\firstmark}+\secondmark`,t`\chainzero+\chainunary{y}`,t`\normx{\ve{x}}+\setx{\ve{y}}+\opstar_z+\thinmark`];
+  for(const raw of valid){
+   await editor.fill(raw);
+   await page.waitForFunction(()=>document.querySelector('.formula-preview-node')?.dataset.mathRendered==='true'&&document.querySelector('.formula-preview-node svg'));
+   assert.equal(await editor.inputValue(),raw);
+   const shown=await preview.getAttribute('data-copy-text');assert.match(shown,/\\boldsymbol/);assert.doesNotMatch(shown,/\\ve\b|\\hv\b|\\diag\b|\\mat\b|\\firstmark\b|\\secondmark\b|\\chainzero\b|\\chainunary\b|\\normx\b|\\setx\b|\\opstar\b|\\thinmark\b/);
+   assert.equal(await preview.locator('[data-mml-node="merror"],[data-mjx-error]').count(),0);
+  }
+  for(const raw of [t`\ve{`,t`\MissingDeclaredAlias{x}`,t`\bad{x}`,t`\ve{\input{hidden}}`,t`\UnknownZeroArgumentAlias`,t`\badzero`,t`\badbrace`,t`\placeholder`,t`\unknownbody`,t`\toodeep`,t`\toodeepunary{x}`,t`\deepbare`,t`\badleft{x}`,t`\badhtml`]){
+   await editor.fill(raw);await page.waitForFunction(()=>document.querySelector('.formula-preview-node')?.dataset.mathRendered==='fallback');
+   assert.equal(await editor.inputValue(),raw);assert.equal(await preview.locator('svg').count(),0);
+  }
+  const final=t`\firstmark+\secondmark{}+\diag(X)`;await editor.fill(final);await page.waitForFunction(()=>document.querySelector('.formula-preview-node')?.dataset.mathRendered==='true'&&document.querySelector('.formula-preview-node svg'));
+  assert.equal((await messagesFor(page,'formulaEdit')).length,0);
+  await page.getByRole('button',{name:'生成公式修改建议'}).click();
+  assert.equal((await messagesFor(page,'formulaEdit')).at(-1).text,final);assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
 test('browser: accessibility-projected math avoids undefined red SVG and viewport overflow; malformed formulas retain clean fallback',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
  const http=require('node:http');let origin='';const outside=[];
  const server=http.createServer((req,res)=>{
@@ -1194,4 +1237,720 @@ test('browser: historical lock mismatch shows current source only, preserves old
   }
   assert.equal((await getSent(page,'retry')).length,0);assert.equal((await getSent(page,'formulaEdit')).length,0);assert.equal((await getSent(page,'tableCellEdit')).length,0);assert.deepEqual(outside,[]);
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+test('browser: source-backed macro manager requires explicit checked confirmation, renders local previews and stages bounded target edits',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1100,height:900}});page.setDefaultTimeout(6000);
+  await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});
+  await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const t=String.raw,doc='file:///test/main.tex',fingerprint='f'.repeat(64),f2='e'.repeat(64);
+  const candidate={id:'candidate-1',name:'genericmath',fingerprint,defined:true,ambiguous:false,requiredArgs:1,occurrenceCount:1,declaration:t`\newcommand{\genericmath}[1]{\mathbf{#1}} <img src=x onerror=alert(1)>`,suggestedCategory:'math',suggestedMathTemplate:t`\mathbf{#1}`,suggestedPreview:{kind:'math',text:t`{\mathbf{x}}`}};
+  const unknown={id:'candidate-2',name:'undetermined',fingerprint:f2,defined:false,ambiguous:false,requiredArgs:0,occurrenceCount:1};
+  const state=(revision,candidates,extra={})=>({documentUri:doc,documentHash:'h1',sessionEpoch:42,revision,candidates,count:candidates.length,...extra});
+  const source=t`\genericmath{x}`,original=block({kind:'readonly',source,chinese:source,atoms:[],editable:false,status:'readonly',translationReady:false});
+  const snapMacro=(blocks,revision,candidates,extra={})=>snap(blocks[0],revision+1,{blocks,documentHash:'h1',sessionEpoch:42,macroCompatibility:state(revision,candidates,extra)});
+  await send(page,snapMacro([original],0,[candidate,unknown]));
+  await page.locator('#open-macro-compatibility').click();assert.equal(await page.locator('#macro-compatibility-dialog').evaluate(d=>d.open),true);
+  assert.match(await page.locator('#macro-candidate-detail').textContent(),/<img src=x/);assert.equal(await page.locator('#macro-candidate-detail img').count(),0);
+  assert.equal(await page.locator('#macro-rule-kind').inputValue(),'math');
+  await page.waitForFunction(()=>document.querySelector('.macro-suggested-preview .math[data-math-rendered="true"] svg'));assert.equal(await page.locator('#blocks .macro-view').count(),0);assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+  await page.locator('#macro-rule-prepare').click();assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+  await page.locator('#macro-rule-confirm').click();let m=(await getSent(page,'macroCompatibilityAction')).at(-1);
+  assert.deepEqual(m,{type:'macroCompatibilityAction',action:'confirm',documentUri:doc,documentHash:'h1',sessionEpoch:42,revision:0,candidateId:candidate.id,fingerprint,spec:{category:'math',requiredArgs:1,mathTemplate:t`\mathbf{#1}`}});
+  await send(page,{type:'macroCompatibilityResult',action:'confirm',ok:true,message:'Saved',documentUri:doc});
+  const active={...candidate,rule:{state:'active',enabled:true,category:'math',requiredArgs:1,mathTemplate:t`\mathbf{#1}`}};
+  const preview={id:'occ1',candidateId:candidate.id,name:candidate.name,fingerprint,kind:'math',text:t`{\mathbf{x}}`,source,targets:[{id:'target-1',kind:'math',argument:1,value:'x'}]};
+  const rendered={...original,macroPreviews:[preview]};
+  await send(page,snapMacro([rendered],1,[active,unknown]));
+  await page.locator('#close-macro-compatibility').click();
+  await page.waitForFunction(()=>document.querySelector('.macro-view .math[data-math-rendered="true"] svg'));
+  assert.equal(await page.locator('.macro-view [data-mml-node="merror"]').count(),0);
+  assert.equal(await page.locator('#blocks .macro-view').count(),1);
+  await page.locator('[data-macro-target="target-1"]').click();
+  assert.equal(await page.locator('#macro-target-value').inputValue(),'x');
+  assert.equal(await page.locator('#macro-target-mode option').count(),1);
+  await page.locator('#macro-target-value').fill('y');
+  await page.locator('#macro-target-preview').click();m=(await getSent(page,'macroCompatibilityAction')).at(-1);
+  assert.equal(m.action,'editPreview');assert.equal(m.targetId,'target-1');assert.equal(m.occurrenceId,'occ1');assert.equal(m.value,'y');assert.equal(m.mode,'raw');assert.equal(await page.locator('#macro-target-apply').count(),0);
+  await send(page,{type:'macroCompatibilityResult',action:'editPreview',ok:true,message:'Validated',documentUri:doc});
+  const proposed={...rendered,macroPreviews:[{...preview,targets:[{...preview.targets[0],draft:{value:'y',mode:'raw'},proposal:{id:'proposal1',before:'x',after:'y'}}]}]};
+  await send(page,snapMacro([proposed],1,[active,unknown]));
+  await page.locator('#macro-target-apply').click();m=(await getSent(page,'macroCompatibilityAction')).at(-1);assert.equal(m.action,'applyEdit');assert.equal(m.proposalId,'proposal1');assert.equal(m.targetId,'target-1');
+  await send(page,{type:'macroCompatibilityResult',action:'applyEdit',ok:true,message:'Applied',documentUri:doc});
+  await page.locator('[data-candidate-id="candidate-2"]').click();assert.equal(await page.locator('#macro-rule-kind').inputValue(),'');
+  await page.locator('#macro-rule-prepare').click();assert.equal(await page.locator('#macro-rule-confirm').isVisible(),false);
+  await page.locator('#macro-rule-kind').selectOption('math');await page.locator('#macro-rule-required').fill('0');await page.locator('#macro-rule-template').fill(t`\input{bad}`);
+  await page.locator('#macro-rule-prepare').click();assert.equal(await page.locator('#macro-rule-confirm').isVisible(),false);
+  await page.locator('#macro-rule-template').fill(t`\alpha`);await page.locator('#macro-rule-prepare').click();assert.equal(await page.locator('#macro-rule-confirm').isVisible(),true);
+  const stale={...active,rule:{...active.rule,state:'stale'}};
+  await send(page,snapMacro([original],2,[stale,unknown],{retainedDrafts:[{id:'draft-1',name:'genericmath',argument:1,value:'<img src=x>',mode:'raw',reason:'stale'}]}));
+  assert.equal(await page.locator('#macro-rule-confirm').isVisible(),false);
+  const retainedHost=page.locator('#macro-retained-drafts details').filter({hasText:'stale'});await retainedHost.locator('summary').click();assert.equal(await retainedHost.locator('textarea').inputValue(),'<img src=x>');assert.equal(await page.locator('#macro-retained-drafts img').count(),0);
+  await page.locator('[data-candidate-id="candidate-1"]').click();
+  await page.locator('#macro-rule-prepare').click();await page.locator('#macro-rule-confirm').click();m=(await getSent(page,'macroCompatibilityAction')).at(-1);assert.equal(m.action,'confirm');assert.equal(m.revision,2);
+  assert.equal((await getSent(page,'edit')).length,0);assert.equal((await getSent(page,'formulaEdit')).length,0);assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+test('browser: macro text preview only translates explicitly; layout hiding, raw structures and rule lifecycle stay separate',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);await boot(page);
+  const doc='file:///test/main.tex',fp='a'.repeat(64);
+  const c=(id,name,category,args,extra={})=>({id,name,fingerprint:fp,defined:true,ambiguous:false,requiredArgs:args,occurrenceCount:1,rule:{category,requiredArgs:args,state:'active',enabled:true,...extra}});
+  const a=c('text','customText','text',1,{textArgs:[1]}),l=c('layout','customLayout','layout',0),r=c('structure','customStruct','structure',1,{label:'Test'});
+  const p=(candidate,id,kind,text,source,extra={})=>({candidateId:candidate.id,id,name:candidate.name,fingerprint:fp,kind,text,source,coversBlock:true,...extra});
+  const b=(id,preview)=>block({id,kind:'readonly',source:preview.source,chinese:preview.source,atoms:[],editable:false,status:'readonly',macroPreviews:[preview]});
+  const literal={id:'literal',name:'literalMacro',fingerprint:fp,defined:true,ambiguous:false,requiredArgs:0,occurrenceCount:1,suggestedCategory:'text',suggestedLabel:'Literal text'};
+  const text=p(a,'text-occ','text','Original example',String.raw`\customText{Original example}`,{canTranslate:true,targets:[{id:'argtext',kind:'text',argument:1,value:'Original example'}]});
+  const layout=p(l,'layout-occ','hidden','',String.raw`\customLayout`);
+  const structure=p(r,'structure-occ','structure','<img src=x>',String.raw`\customStruct{<img src=x>}`);
+  const ss=(revision,candidates,previews)=>snap(previews[0],revision+1,{blocks:previews,sessionEpoch:51,documentHash:'doc',macroCompatibility:{documentUri:doc,documentHash:'doc',sessionEpoch:51,revision,candidates,count:candidates.length}});
+  await send(page,ss(0,[a,l,r,literal],[b('text-block',text),b('layout-block',layout),b('struct-block',structure)]));
+  assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+  assert.equal(await page.locator('.macro-view[data-occurrence-id="layout-occ"]').isVisible(),false);
+  assert.equal(await page.locator('.macro-view[data-occurrence-id="structure-occ"]').isVisible(),true);
+  assert.equal(await page.locator('[data-occurrence-id="structure-occ"] img').count(),0);
+  await page.locator('.macro-view[data-occurrence-id="text-occ"] button').first().click();
+  let m=(await getSent(page,'macroCompatibilityAction')).at(-1);assert.equal(m.action,'translatePreview');assert.equal(m.occurrenceId,'text-occ');
+  await send(page,{type:'macroCompatibilityResult',action:'translatePreview',ok:true,message:'OK',documentUri:doc});
+  await send(page,ss(0,[a,l,r,literal],[b('text-block',{...text,translatedText:'示例'}),b('layout-block',layout),b('struct-block',structure)]));
+  assert.match(await page.locator('[data-occurrence-id="text-occ"]').textContent(),/示例/);
+  await page.locator('[data-macro-target="argtext"]').click();await page.locator('#macro-target-mode').selectOption('chinese');await page.locator('#macro-target-value').fill('修改文字');
+  await page.locator('#macro-target-preview').click();m=(await getSent(page,'macroCompatibilityAction')).at(-1);assert.equal(m.action,'editPreview');assert.equal(m.mode,'chinese');assert.equal(m.value,'修改文字');
+  await send(page,{type:'macroCompatibilityResult',action:'editPreview',ok:false,message:'Draft retained',documentUri:doc});
+  await send(page,ss(0,[a,l,r,literal],[b('text-block',{...text,targets:[{...text.targets[0],draft:{value:'修改文字',mode:'chinese',reason:'failed'}}]}),b('layout-block',layout),b('struct-block',structure)]));
+  assert.equal(await page.locator('#macro-target-value').inputValue(),'修改文字');
+  assert.equal(await page.locator('#macro-target-apply').count(),0);await page.locator('#macro-target-back').click();
+  await page.locator('#macro-rule-disable').click();assert.equal((await getSent(page,'macroCompatibilityAction')).at(-1).action,'disable');
+  await send(page,{type:'macroCompatibilityResult',action:'disable',ok:true,message:'OK',documentUri:doc});
+  const disabled={...a,rule:{...a.rule,state:'disabled',enabled:false}};
+  await send(page,ss(1,[disabled,l,r,literal],[block({id:'text-block',kind:'readonly',source:text.source,chinese:text.source,editable:false,atoms:[],status:'readonly'}),b('layout-block',layout),b('struct-block',structure)]));
+  assert.equal(await page.locator('#macro-rule-enable').isVisible(),true);await page.locator('#macro-rule-undo').click();assert.equal((await getSent(page,'macroCompatibilityAction')).at(-1).action,'undo');
+  await send(page,{type:'macroCompatibilityResult',action:'undo',ok:true,message:'OK',documentUri:doc});
+  await page.locator('[data-candidate-id=literal]').click();assert.equal(await page.locator('#macro-rule-label').inputValue(),'Literal text');assert.equal(await page.locator('#macro-rule-argument').isVisible(),false);
+  await page.locator('#macro-rule-prepare').click();await page.locator('#macro-rule-confirm').click();const last=(await getSent(page,'macroCompatibilityAction')).at(-1);assert.deepEqual(last.spec,{category:'text',requiredArgs:0,label:'Literal text'});
+  await send(page,{type:'macroCompatibilityResult',action:'confirm',ok:true,message:'OK',documentUri:doc});await page.keyboard.press('Escape');assert.equal(await page.locator('#macro-compatibility-dialog').evaluate(d=>d.open),false);
+  assert.equal((await getSent(page,'formulaEdit')).length,0);assert.equal((await getSent(page,'edit')).length,0);
+ }finally{await browser.close();}
+});
+test('browser: macro Chinese editor prefills exact argument translation, keeps mode drafts, and hydrates cache without API actions',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);await boot(page);
+  const doc='file:///test/main.tex',fp='a'.repeat(64),c={id:'candidate',name:'wordPair',fingerprint:fp,defined:true,ambiguous:false,requiredArgs:2,occurrenceCount:1,rule:{category:'text',requiredArgs:2,textArgs:[1,2],state:'active',enabled:true}};
+  const source=String.raw`\wordPair{Repeated}{Repeated}`;
+  const p={candidateId:c.id,id:'occurrence-1',name:c.name,fingerprint:fp,kind:'text',text:'Repeated Repeated',source,coversBlock:true,canTranslate:true};
+  const t1={id:'target-1',kind:'text',argument:1,value:'Repeated'},t2={id:'target-2',kind:'text',argument:2,value:'Repeated'};
+  const ss=(v,targets,translatedText,hash='h1')=>snap(block({id:'macro',kind:'readonly',source,chinese:source,atoms:[],editable:false,status:'readonly',macroPreviews:[{...p,targets,translatedText}]}),v,{documentHash:hash,sessionEpoch:94,macroCompatibility:{documentUri:doc,documentHash:hash,sessionEpoch:94,revision:7,candidates:[c],count:1}});
+  const open=async id=>page.locator('[data-macro-target="'+id+'"]').click();const close=()=>page.locator('#close-macro-compatibility').click();
+  const mode=page.locator('#macro-target-mode'),value=page.locator('#macro-target-value'),hint=page.locator('.macro-target-value-hint');
+  await send(page,ss(1,[{...t1,translatedValue:'当前参数一'}, {...t2,translatedValue:'当前参数二'}],'当前参数一 · 当前参数二'));
+  await open('target-2');assert.equal(await mode.inputValue(),'chinese');assert.equal(await value.inputValue(),'当前参数二');
+  await mode.selectOption('raw');assert.equal(await value.inputValue(),'Repeated');await value.fill('Edited raw');
+  await mode.selectOption('chinese');assert.equal(await value.inputValue(),'当前参数二');await value.fill('第二参数的未提交修改');
+  await mode.selectOption('raw');assert.equal(await value.inputValue(),'Edited raw');await mode.selectOption('chinese');assert.equal(await value.inputValue(),'第二参数的未提交修改');
+  // A late cache-only update to this exact target may refresh the baseline,
+  // never overwrite either authored mode scratch or infer from the joined text.
+  await send(page,ss(2,[{...t1,translatedValue:'当前参数一'}, {...t2,translatedValue:'参数二缓存刷新'}],'当前参数一 · 参数二缓存刷新'));
+  assert.equal(await value.inputValue(),'第二参数的未提交修改');assert.equal(await page.locator('#macro-target-preview').isEnabled(),true);
+  await close();await open('target-1');assert.equal(await value.inputValue(),'当前参数一');await close();
+  await send(page,ss(3,[t1,t2],'不得把旧聚合译文拆分'));
+  await open('target-1');assert.equal(await value.inputValue(),'');assert.match(await hint.textContent(),/暂无可验证/);
+  // No user input: a same-target, verified cache arrival may fill the open
+  // Chinese editor, without submitting any message (including translate).
+  await send(page,ss(4,[{...t1,translatedValue:'已恢复缓存'},t2],'已恢复缓存 · 其他参数'));
+  assert.equal(await value.inputValue(),'已恢复缓存');assert.match(await hint.textContent(),/无额外翻译请求/);
+  await send(page,ss(5,[t1,t2],undefined));assert.equal(await value.inputValue(),'');
+  assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+  await close();
+  const rawDraft={...t1,translatedValue:'当前参数一',draft:{mode:'raw',value:'Raw draft'},proposal:{id:'prop',before:'Repeated',after:'Raw draft'}};
+  await send(page,ss(6,[rawDraft,t2]));await open('target-1');assert.equal(await mode.inputValue(),'raw');assert.equal(await value.inputValue(),'Raw draft');assert.equal(await page.locator('#macro-target-apply').isEnabled(),true);
+  await mode.selectOption('chinese');assert.equal(await value.inputValue(),'当前参数一');assert.equal(await page.locator('#macro-target-apply').isEnabled(),false);
+  await mode.selectOption('raw');assert.equal(await value.inputValue(),'Raw draft');assert.equal(await page.locator('#macro-target-apply').isEnabled(),true);
+  await value.fill('Other raw');assert.equal(await page.locator('#macro-target-apply').isEnabled(),false);await close();
+  const zhDraft={...t1,translatedValue:'已验证译文',draft:{mode:'chinese',value:'保留中文草稿',reason:'failed'}};
+  await send(page,ss(7,[zhDraft,t2]));await open('target-1');assert.equal(await mode.inputValue(),'chinese');assert.equal(await value.inputValue(),'保留中文草稿');
+  await mode.selectOption('raw');assert.equal(await value.inputValue(),'Repeated');await mode.selectOption('chinese');assert.equal(await value.inputValue(),'保留中文草稿');
+  // Exact binding changed: old target/draft/cache cannot be migrated into
+  // a new occurrence based only on duplicate English text.
+  await value.fill('尚未提交');await send(page,ss(8,[{...t1,id:'new-target'},t2],undefined,'h2'));
+  assert.equal(await page.locator('#macro-target-preview').isEnabled(),false);await close();await open('new-target');assert.equal(await mode.inputValue(),'chinese');assert.equal(await value.inputValue(),'');
+  assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+ }finally{await browser.close();}
+});
+test('browser: explicit bidirectional direction, source/target columns, correction vs source revision, stale mirror policy and old replies',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:35000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);await boot(page);
+  const doc='file:///test/main.tex';
+  const src=String.raw`这是中文源文 $x=1$。`,a={id:'a1',kind:'math',text:'$x=1$'};
+  const initial=block({id:'old-en-id',source:src,chinese:src,atoms:[a],translationReady:false,status:'idle'});
+  const ss=(b,v,direction,epoch,extra={})=>snap(b,v,{direction,sessionEpoch:epoch,documentHash:'doc-hash',...extra});
+  await send(page,ss(initial,1,'en-to-zh','epoch-1',{directionRequiresChoice:true,directionCacheOnly:true}));
+  assert.equal(await page.locator('#translation-direction').inputValue(),'');
+  assert.equal(await page.locator('#refresh').isEnabled(),false);
+  assert.equal((await getSent(page,'translationDirection')).length,0);
+  await page.locator('#translation-direction').selectOption('zh-to-en');
+  assert.deepEqual((await getSent(page,'translationDirection')).at(-1),{type:'translationDirection',direction:'zh-to-en',documentUri:doc,documentHash:'doc-hash',sessionEpoch:'epoch-1'});
+  await send(page,{type:'translationDirectionResult',ok:true,direction:'zh-to-en',documentUri:doc,sessionEpoch:'epoch-2',message:'Direction selected'});
+  const pending=block({id:'new-en-id',source:src,chinese:src,atoms:[a],translationReady:false,status:'idle',direction:'zh-to-en'});
+  await send(page,ss(pending,1,'zh-to-en','epoch-2',{directionRequiresChoice:false,directionCacheOnly:true}));
+  assert.equal(await page.locator('#translation-direction').inputValue(),'zh-to-en');
+  assert.match(await page.locator('#direction-status').textContent(),/精确缓存/);
+  assert.match(await page.locator('.zh-text [data-source-fallback=true]').textContent(),/这是中文源文/);
+  assert.equal(await page.locator('.zh-text .local-source-note').textContent(),'原文保留');assert.match(await page.locator('.zh-text .local-source-note').getAttribute('title'),/非译文/);
+  assert.match(await page.locator('.zh-text').textContent(),/英文译文尚未生成/);
+  await page.locator('#reading-layout').selectOption('side');
+  assert.deepEqual(await page.locator('.bilingual-row').evaluate(r=>[...r.children].map(c=>c.dataset.language)),['zh','en']);
+  assert.match(await page.locator('.source-reading').textContent(),/这是中文源文/);
+  await page.getByRole('button',{name:'定位中文源'}).click();
+  assert.equal((await getSent(page,'reveal')).at(-1).blockId,pending.id);
+  await page.locator('#refresh').click();
+  assert.equal((await getSent(page,'refresh')).at(-1).direction,'zh-to-en');
+  const ready={...pending,chinese:'This is the English mirror [[LOCK_a1]].',translationReady:true,status:'synced',canInsert:true};
+  await send(page,ss(ready,2,'zh-to-en','epoch-2'));
+  assert.match(await page.locator('.zh-text').textContent(),/English mirror/);
+  await page.getByRole('button',{name:'新增段落',exact:true}).click();assert.match(await page.locator('.insertion-panel .proposal-summary').textContent(),/输入拟新增的英文，生成独立中文段落建议/);await page.getByRole('button',{name:'关闭新增草稿'}).click();
+  await page.getByRole('button',{name:'编辑英文'}).click();
+  await page.getByRole('button',{name:'查看锁定标记'}).click();
+  await page.locator('.raw-editor').fill('Manually corrected English [[LOCK_a1]].');
+  await page.locator('#translation-direction').selectOption('en-to-zh');
+  assert.equal(await page.locator('#translation-direction').inputValue(),'zh-to-en');
+  assert.equal((await getSent(page,'translationDirection')).length,1);
+  assert.match(await page.locator('#direction-status').textContent(),/草稿/);
+  await page.getByRole('button',{name:'仅保存译文',exact:true}).click();
+  const correction=(await getSent(page,'saveTranslationCorrection')).at(-1);
+  assert.equal(correction.direction,'zh-to-en');assert.equal(correction.text,'Manually corrected English [[LOCK_a1]].');assert.equal((await getSent(page,'edit')).length,0);
+  await send(page,{type:'translationCorrectionResult',ok:true,documentUri:doc,blockId:pending.id,revision:correction.revision,direction:'en-to-zh',sessionEpoch:'epoch-1'});
+  assert.equal((await page.evaluate(()=>window.webviewState)).pendingDrafts.length,1);
+  await send(page,{type:'translationCorrectionResult',ok:true,documentUri:doc,blockId:pending.id,revision:correction.revision,direction:'zh-to-en',sessionEpoch:'epoch-2',message:'Saved'});
+  assert.equal((await page.evaluate(()=>window.webviewState)).pendingDrafts.length,0);
+  const corrected={...ready,chinese:correction.text,manualCorrection:true};
+  await send(page,ss(corrected,3,'zh-to-en','epoch-2',{sourceEditPolicy:'sync'}));
+  assert.match(await page.locator('.translation-badge').textContent(),/人工校正/);
+  await page.locator('#source-edit-policy').selectOption('keep');
+  const policy=(await getSent(page,'sourceEditPolicy')).at(-1);assert.equal(policy.policy,'keep');assert.equal(policy.direction,'zh-to-en');
+  await send(page,{type:'sourceEditPolicyResult',ok:true,policy:'keep',documentUri:doc,direction:'zh-to-en',sessionEpoch:'epoch-2',message:'Kept'});
+  const stale={...corrected,source:'更新中文源 $x=1$。',currentHash:'changed',baseHash:'changed',translationReady:false,translationStale:true,retainedMirrorCompatible:true,retainedMirrorText:'Manually corrected English x=1.'};
+  await send(page,ss(stale,4,'zh-to-en','epoch-2',{sourceEditPolicy:'keep'}));
+  assert.equal(await page.locator('#source-edit-policy').inputValue(),'keep');
+  assert.match(await page.locator('.translation-badge.stale').textContent(),/未同步/);
+  assert.match(await page.locator('.retained-mirror-display').textContent(),/Manually corrected English/);
+  await page.locator('.sync-stale-translation').click();const sync=(await getSent(page,'syncStaleTranslation')).at(-1);assert.equal(sync.direction,'zh-to-en');assert.equal(sync.baseHash,'changed');
+  const incompatible={...stale,retainedMirrorCompatible:false,retainedMirrorText:'Historical English [[LOCK_a1]].'};
+  await send(page,ss(incompatible,5,'zh-to-en','epoch-2'));
+  assert.equal(await page.locator('.retained-mirror-display').count(),0);assert.match(await page.locator('.retained-mirror-text pre').textContent(),/Historical English/);
+  await send(page,ss({...ready,chinese:'New English [[LOCK_a1]].'},6,'zh-to-en','epoch-2'));
+  await page.getByRole('button',{name:'编辑英文'}).click();await page.getByRole('button',{name:'查看锁定标记'}).click();
+  await page.locator('.raw-editor').fill('Change English meaning [[LOCK_a1]].');
+  await page.getByRole('button',{name:'同步原稿',exact:true}).click();const edit=(await getSent(page,'edit')).at(-1);assert.equal(edit.direction,'zh-to-en');assert.equal(edit.text,'Change English meaning [[LOCK_a1]].');
+  await send(page,ss({...ready,draft:edit.text,status:'review',revision:edit.revision,proposal:{operationId:'zh-change',englishBefore:src,englishAfter:'变更后的中文源 $x=1$。',summary:'Confirm'}},7,'zh-to-en','epoch-2'));
+  await page.getByRole('button',{name:'确认写回中文'}).click();assert.equal((await getSent(page,'confirm')).at(-1).direction,'zh-to-en');
+  await send(page,ss(initial,99,'en-to-zh','epoch-1',{directionRequiresChoice:false}));
+  assert.equal(await page.locator('#translation-direction').inputValue(),'zh-to-en');assert.equal(await page.locator('[data-block-id="old-en-id"]').count(),0);
+ }finally{await browser.close();}
+});
+test('browser: forward local correction and reverse macro correction are explicit, direction-bound and never model requests',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);await boot(page);
+  const doc='file:///test/main.tex',fp='b'.repeat(64);
+  const b=block({id:'forward',source:'English source.',chinese:'中文译文。',atoms:[],translationReady:true,direction:'en-to-zh'});
+  await send(page,snap(b,1,{direction:'en-to-zh',sessionEpoch:1,documentHash:'hash1',directionRequiresChoice:true}));
+  await page.locator('#translation-direction').selectOption('en-to-zh');
+  assert.equal((await getSent(page,'translationDirection')).at(-1).direction,'en-to-zh');
+  await send(page,{type:'translationDirectionResult',ok:true,direction:'en-to-zh',documentUri:doc,sessionEpoch:2});
+  await send(page,snap(b,1,{direction:'en-to-zh',sessionEpoch:2,documentHash:'hash1'}));
+  await page.getByRole('button',{name:'编辑中文'}).click();await page.locator('.rich-editor').fill('中文校正。');
+  await page.getByRole('button',{name:'仅保存译文',exact:true}).click();const local=(await getSent(page,'saveTranslationCorrection')).at(-1);
+  assert.equal(local.direction,'en-to-zh');assert.equal(local.text,'中文校正。');assert.equal((await getSent(page,'edit')).length,0);
+  await send(page,{type:'translationCorrectionResult',ok:true,documentUri:doc,blockId:b.id,revision:local.revision,direction:'en-to-zh',sessionEpoch:2});
+  await send(page,snap({...b,chinese:local.text,manualCorrection:true},2,{direction:'en-to-zh',sessionEpoch:2,documentHash:'hash1',retainedTranslationCorrections:[{id:'retained',direction:'en-to-zh',source:'old source',text:'旧校正译文',reason:'not unique'}]}));
+  await page.locator('.retained-translation-corrections summary').first().click();assert.match(await page.locator('.retained-translation-corrections').textContent(),/旧校正译文/);
+  await page.locator('#translation-direction').selectOption('zh-to-en');
+  await send(page,{type:'translationDirectionResult',ok:true,direction:'zh-to-en',documentUri:doc,sessionEpoch:3});
+  const c={id:'cand',name:'word',fingerprint:fp,defined:true,ambiguous:false,requiredArgs:1,occurrenceCount:1,rule:{category:'text',requiredArgs:1,textArgs:[1],state:'active',enabled:true}};
+  const target={id:'target',kind:'text',argument:1,value:'中文参数',translatedValue:'English argument',translationOrigin:'model'};
+  const occurrence={id:'occ',name:c.name,candidateId:c.id,fingerprint:fp,kind:'text',text:'中文参数',source:String.raw`\word{中文参数}`,translatedText:'English argument',coversBlock:true,canTranslate:true};
+  const revSnap=(v,t,correctionRevision=8)=>snap(block({id:'new',source:occurrence.source,chinese:occurrence.source,atoms:[],kind:'readonly',editable:false,status:'readonly',macroPreviews:[{...occurrence,targets:[t],translatedText:t.translatedValue}]}),v,{direction:'zh-to-en',sessionEpoch:3,documentHash:'hash2',macroCompatibility:{documentUri:doc,documentHash:'hash2',sessionEpoch:3,direction:'zh-to-en',revision:1,correctionRevision,candidates:[c],count:1}});
+  await send(page,revSnap(1,target));await page.locator('[data-macro-target="target"]').click();assert.equal(await page.locator('#macro-target-mode').inputValue(),'chinese');assert.match(await page.locator('#macro-target-mode option[value=chinese]').textContent(),/英文修订/);assert.equal(await page.locator('#macro-target-value').inputValue(),'English argument');
+  await page.locator('#macro-target-value').fill('Human corrected argument');
+  await page.locator('#macro-target-correction').click();
+  const m=(await getSent(page,'macroCompatibilityAction')).at(-1);assert.equal(m.action,'saveTranslationCorrection');assert.equal(m.direction,'zh-to-en');assert.equal(m.correctionRevision,8);assert.equal(m.value,'Human corrected argument');
+  assert.equal((await getSent(page,'macroCompatibilityAction')).filter(m=>['editPreview','translatePreview','applyEdit'].includes(m.action)).length,0);
+  await send(page,{type:'macroCompatibilityResult',action:'saveTranslationCorrection',ok:true,documentUri:doc,direction:'zh-to-en',candidateId:c.id,occurrenceId:'occ'});
+  await send(page,revSnap(2,{...target,translatedValue:'Human corrected argument',translationOrigin:'author'},9));
+  assert.equal(await page.locator('#macro-target-value').inputValue(),'Human corrected argument');assert.match(await page.locator('.macro-target-value-hint').textContent(),/人工校正/);
+  await page.locator('#macro-target-value').fill('New human correction');await page.locator('#macro-target-correction').click();
+  assert.equal((await getSent(page,'macroCompatibilityAction')).at(-1).correctionRevision,9);
+ }finally{await browser.close();}
+});
+test('browser: an exact recovered host prose draft may be saved locally without retyping, stale/unverified drafts cannot',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:20000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(4000);await boot(page);
+  const doc='file:///test/main.tex',hash='a'.repeat(64),base='b'.repeat(64);
+  const b=block({id:'restored',kind:'paragraph',direction:'zh-to-en',source:'中文源文。',chinese:'Original mirror.',draft:'Recovered draft.',draftKind:'revise',draftBaseDocumentHash:hash,currentHash:base,baseHash:base,revision:31,draftAtomEdits:[],translationReady:true,atoms:[],status:'draft'});
+  const ss=(b,v)=>snap(b,v,{direction:'zh-to-en',sessionEpoch:'restore-epoch',documentHash:hash});
+  await send(page,ss(b,1));
+  assert.equal((await page.evaluate(()=>window.webviewState.pendingDrafts||[])).length,0);
+  await page.getByRole('button',{name:'编辑英文'}).click();assert.equal(await page.locator('.rich-editor').textContent(),'Recovered draft.');
+  await page.getByRole('button',{name:'仅保存译文',exact:true}).click();
+  assert.deepEqual((await getSent(page,'saveTranslationCorrection')).at(-1),{type:'saveTranslationCorrection',documentUri:doc,blockId:b.id,direction:'zh-to-en',baseHash:base,baseDocumentHash:hash,text:b.draft,revision:31,atomEdits:[],sessionEpoch:'restore-epoch'});
+  assert.equal((await getSent(page,'edit')).length,0);assert.equal((await getSent(page,'draft')).length,0);
+  await send(page,{type:'translationCorrectionResult',ok:true,documentUri:doc,blockId:b.id,revision:31,direction:'zh-to-en',sessionEpoch:'restore-epoch'});
+  assert.equal((await page.evaluate(()=>window.webviewState.pendingDrafts)).length,0);
+  const stale={...b,id:'stale-host',revision:32,draftBaseDocumentHash:'c'.repeat(64)};
+  await send(page,ss(stale,2));await page.getByRole('button',{name:'编辑英文'}).click();await page.getByRole('button',{name:'仅保存译文',exact:true}).click();
+  assert.equal((await getSent(page,'saveTranslationCorrection')).length,1);
+  const wrong={...b,id:'wrong-direction-host',direction:'en-to-zh',revision:33};
+  await send(page,ss(wrong,3));await page.getByRole('button',{name:'编辑中文'}).click();await page.getByRole('button',{name:'仅保存译文',exact:true}).click();
+  assert.equal((await getSent(page,'saveTranslationCorrection')).length,1);
+ }finally{await browser.close();}
+});
+test('browser: unsent macro scratch is isolated by exact occurrence, target and draft binding across modal navigation and reload',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  let page=await browser.newPage();page.setDefaultTimeout(5000);await boot(page);
+  const doc='file:///test/main.tex',fp='c'.repeat(64),candidate={id:'cand',name:'word',fingerprint:fp,defined:true,ambiguous:false,requiredArgs:1,occurrenceCount:2,rule:{category:'text',state:'active',enabled:true,requiredArgs:1,textArgs:[1]}};
+  const t1={id:'uncached-target',kind:'text',argument:1,value:'untranslated phrase'},t2={id:'cached-target',kind:'text',argument:1,value:'gentle phrase',translatedValue:'温和短语'};
+  const mk=(id,target)=>{const source=String.raw`\word{`+target.value+'}';return block({id,source,chinese:source,kind:'readonly',editable:false,atoms:[],status:'readonly',macroPreviews:[{id:'occ-'+id,candidateId:candidate.id,name:candidate.name,fingerprint:fp,kind:'text',text:target.value,source,coversBlock:true,canTranslate:true,translatedText:target.translatedValue,targets:[target]}]});};
+  const ss=(v,a=t1,b=t2,hash='hash')=>snap(mk('one',a),v,{blocks:[mk('one',a),mk('two',b)],direction:'en-to-zh',sessionEpoch:7,documentHash:hash,macroCompatibility:{documentUri:doc,direction:'en-to-zh',documentHash:hash,sessionEpoch:7,revision:4,correctionRevision:2,candidates:[candidate],count:1}});
+  const open=async id=>page.locator('[data-macro-target="'+id+'"]').click(),close=()=>page.locator('#close-macro-compatibility').click();
+  const val=()=>page.locator('#macro-target-value'),mode=()=>page.locator('#macro-target-mode');
+  await send(page,ss(1));await open(t1.id);assert.equal(await val().inputValue(),'');await val().fill('unsent Chinese');
+  await mode().selectOption('raw');await val().fill('unsent Raw');await mode().selectOption('chinese');await close();
+  // Exact bug observed in installed VS Code: clicking another occurrence must
+  // actually open it, not silently keep the previous target's editor.
+  await open(t2.id);assert.equal(await val().inputValue(),'温和短语');assert.match(await page.locator('#macro-candidate-detail .macro-excerpt').first().textContent(),/gentle phrase/);
+  await page.locator('#macro-retained-drafts details').first().locator('summary').click();
+  assert.deepEqual(await page.locator('#macro-retained-drafts textarea').evaluateAll(ts=>ts.map(t=>t.value)),['unsent Raw','unsent Chinese']);await close();
+  await open(t1.id);assert.equal(await val().inputValue(),'unsent Chinese');await mode().selectOption('raw');assert.equal(await val().inputValue(),'unsent Raw');await close();
+  const persisted=await page.evaluate(()=>window.webviewState);assert.equal(persisted.macroLocalScratch.length,1);
+  assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+  await page.close();page=await browser.newPage();page.setDefaultTimeout(5000);await boot(page,persisted);await send(page,ss(1));
+  await open(t2.id);assert.equal(await val().inputValue(),'温和短语');await close();
+  await open(t1.id);assert.equal(await val().inputValue(),'unsent Raw');await mode().selectOption('chinese');assert.equal(await val().inputValue(),'unsent Chinese');await close();
+  // A newly recovered host-bound draft takes priority; the older local scratch
+  // stays copy-only, never migrates into a different draft binding.
+  await send(page,ss(2,{...t1,draft:{mode:'chinese',value:'当前已保存草稿'}}));await open(t1.id);assert.equal(await val().inputValue(),'当前已保存草稿');await close();
+  await send(page,ss(3,t1,t2,'changed-hash'));await open(t1.id);assert.equal(await val().inputValue(),'');
+  assert.match(await page.locator('#macro-retained-drafts').textContent(),/按原位置隔离/);
+  assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+ }finally{await browser.close();}
+});
+test('browser: explicit discard acknowledgement closes only the matching editor and releases direction guard',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:20000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();page.setDefaultTimeout(5000);await boot(page);
+  const doc='file:///test/main.tex',b=block({id:'edit-id',source:'English source.',chinese:'中文译文。',atoms:[],translationReady:true,direction:'en-to-zh'});
+  const ss=v=>snap(b,v,{direction:'en-to-zh',sessionEpoch:44,documentHash:'hash'});
+  await send(page,ss(1));await page.getByRole('button',{name:'编辑中文'}).click();await page.locator('.rich-editor').fill('第一份草稿');
+  await page.getByRole('button',{name:'放弃草稿',exact:true}).first().click();
+  await page.locator('.rich-editor').fill('放弃请求后的新输入');
+  await send(page,{type:'ack',status:'discarded',documentUri:doc,blockId:b.id,direction:'en-to-zh',sessionEpoch:44});
+  assert.equal(await page.locator('.rich-editor').isVisible(),true);assert.equal(await page.locator('.rich-editor').textContent(),'放弃请求后的新输入');
+  await page.getByRole('button',{name:'放弃草稿',exact:true}).first().click();
+  await send(page,{type:'ack',status:'discarded',documentUri:doc,blockId:b.id,direction:'en-to-zh',sessionEpoch:44});
+  await send(page,ss(2));assert.equal(await page.locator('.rich-editor').isVisible(),false);
+  await page.locator('#translation-direction').selectOption('zh-to-en');assert.equal((await getSent(page,'translationDirection')).at(-1).direction,'zh-to-en');
+ }finally{await browser.close();}
+});
+test('browser: safe automatic inline macros display in place without configuration; mixed math and exact translated gaps survive explicit safe adoption',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1000,height:900}});page.setDefaultTimeout(5000);
+  await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});
+  await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const t=String.raw,doc='file:///test/main.tex',fp='d'.repeat(64);
+  const cand=(id,name,n,extra={})=>({id,name,fingerprint:fp,defined:true,ambiguous:false,requiredArgs:n,occurrenceCount:1,...extra});
+  const system=cand('system','systemname',0,{suggestedCategory:'text',suggestedLabel:'Example system'}),term=cand('term','termx',1,{suggestedCategory:'text-format',suggestedTextArgs:[1]}),mixed=cand('mixed','mixed',2),opaque=cand('opaque','opaque',1,{ambiguous:true});
+  const candidates=[system,term,mixed,opaque],specs=[{category:'text',requiredArgs:0,label:'Example system'},{category:'text-format',requiredArgs:1,textArgs:[1]},{category:'structure',requiredArgs:2,label:'Mixed'}];
+  const recommendation=(c,i)=>({candidateId:c.id,name:c.name,fingerprint:c.fingerprint,spec:specs[i],preview:'Verified',previewKind:'text'});
+  const recs=[system,term,mixed].map(recommendation);
+  const raw1=t`\systemname{}`,raw2=t`\termx{semantic recovery}`,raw3=t`\mixed{bounded error}{\epsilon<0.1}`,raw4=t`\opaque{human-readable evidence}`;
+  const rawMath=t`$\norm{y}$`,source='Use '+raw1+' for '+raw2+' and '+raw3+', then '+raw4+'. Ordinary '+rawMath+'.';
+  const seg=(kind,text,extra={})=>({kind,text,...extra});
+  const occ=(c,id,raw,segments,other={})=>({id,candidateId:c.id,name:c.name,fingerprint:c.fingerprint,mode:'automatic',source:raw,sourceStart:source.indexOf(raw),sourceEnd:source.indexOf(raw)+raw.length,sourceSegments:segments,...other});
+  const projections=[occ(system,'s1',raw1,[seg('text','Example system')]),occ(term,'t1',raw2,[seg('text','semantic recovery',{format:'italic',argumentIndex:1})]),occ(mixed,'m1',raw3,[seg('text','bounded error'),seg('literal',' ('),seg('math',t`\epsilon<0.1`),seg('literal',')')]),occ(opaque,'o1',raw4,[seg('unsupported',raw4)],{mode:'unsupported'})];
+  const base=block({id:'source-block',source,chinese:source,kind:'readonly',editable:false,atoms:[],translationReady:false,status:'readonly',presentation:{role:'localPreview',text:source},inlineMacroProjections:projections,sourceMathProjections:[{sourceStart:source.indexOf(rawMath),sourceEnd:source.indexOf(rawMath)+rawMath.length,source:rawMath,displayText:t`$\left\lVert y\right\rVert$`}]});
+  const state=(v,blocks,cs=candidates,recommendations=recs,extra={})=>snap(blocks[0],v,{blocks,direction:'en-to-zh',sessionEpoch:4,documentHash:'hash',macroCompatibility:{documentUri:doc,direction:'en-to-zh',sessionEpoch:4,documentHash:'hash',revision:v-1,candidates:cs,count:cs.length,recommendations,recommendedCount:recommendations.length,...extra}});
+  await send(page,state(1,[base],candidates,recs,{previewOnly:true}));
+  await page.waitForFunction(()=>document.querySelector('[data-occurrence-id=m1] .math[data-math-rendered=true] svg'));
+  const preview=page.locator('.zh-text');
+  assert.match(await preview.textContent(),/Use Example system for semantic recovery and bounded error/);
+  assert.match(await preview.textContent(),/human-readable evidence/);assert.doesNotMatch(await preview.textContent(),/\\systemname|\\termx|\\mixed/);
+  assert.equal(await page.locator('.inline-macro[data-macro-mode=automatic]').count(),3);assert.equal(await page.locator('.inline-macro[data-macro-mode=unsupported]').count(),1);await page.locator('[data-occurrence-id=o1] .macro-raw-toggle').click();assert.equal(await page.locator('[data-occurrence-id=o1] .macro-inline-raw-full').textContent(),raw4);await page.waitForFunction(()=>Array.from(document.querySelectorAll('.macro-source-projection .math[data-math-rendered=true]')).filter(e=>e.querySelector('svg')).length===2);assert.equal(await page.locator('.macro-view').count(),0);
+  assert.equal(await page.locator('[data-macro-target]').count(),0);assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+  await page.locator('#open-macro-compatibility').click();assert.equal(await page.locator('#macro-confirm-safe-batch').isEnabled(),false);
+  await send(page,state(2,[base]));
+  assert.equal(await page.locator('#macro-advanced-rule').evaluate(d=>d.open),false);
+  await page.locator('#macro-confirm-recommended').click();let request=(await getSent(page,'macroCompatibilityAction')).at(-1);
+  assert.equal(request.action,'confirmRecommended');assert.equal(request.candidateId,'system');assert.equal(request.fingerprint,fp);assert.equal(request.spec,undefined);
+  await send(page,{type:'macroCompatibilityResult',action:'confirmRecommended',ok:true,documentUri:doc,direction:'en-to-zh',candidateId:'system'});
+  const systemActive={...system,rule:{state:'active',enabled:true,...specs[0]}};
+  await send(page,state(3,[{...base,inlineMacroProjections:projections.map(p=>p.id==='s1'?{...p,mode:'confirmed'}:p)}],[systemActive,term,mixed,opaque],recs.slice(1)));
+  await page.locator('#macro-confirm-safe-batch').click();request=(await getSent(page,'macroCompatibilityAction')).at(-1);assert.equal(request.action,'confirmSafeBatch');assert.deepEqual(request.candidateIds,['term','mixed']);
+  await send(page,{type:'macroCompatibilityResult',action:'confirmSafeBatch',ok:true,documentUri:doc,direction:'en-to-zh'});
+  const active=[systemActive,{...term,rule:{state:'active',enabled:true,...specs[1]}},{...mixed,rule:{state:'active',enabled:true,...specs[2]}},opaque];
+  const atoms=[{id:'a1',kind:'symbol',text:raw1},{id:'a2',kind:'structure',text:t`\termx{`},{id:'a3',kind:'structure',text:'}'},{id:'a4',kind:'structure',text:t`\mixed{`},{id:'a5',kind:'structure',text:'}{'},{id:'a6',kind:'math',text:t`\epsilon<0.1`},{id:'a7',kind:'structure',text:'}'},{id:'a8',kind:'structure',text:t`\opaque{`},{id:'a9',kind:'structure',text:'}'}];
+  const targetProjections=[{...projections[0],mode:'confirmed',atomIds:['a1'],targetSegments:[seg('text','Example system')]},{...projections[1],mode:'confirmed',lockIds:['a2','a3'],mirrorParts:[{kind:'gap',beforeAtomId:'a2',afterAtomId:'a3',format:'italic'}]},{...projections[2],mode:'confirmed',lockIds:['a4','a5','a6','a7'],mirrorParts:[{kind:'gap',beforeAtomId:'a4',afterAtomId:'a5'},seg('literal',' ('),seg('math',t`\epsilon<0.1`),seg('literal',')')]},projections[3]];
+  const previews=[{...projections[1],kind:'text',text:'semantic recovery',canTranslate:true,targets:[{id:'target-term-1',kind:'text',argument:1,value:'semantic recovery',translatedValue:'语义恢复'}]},{...projections[2],kind:'mixed',text:'bounded error',canTranslate:true,targets:[{id:'target-math-2',kind:'math',argument:2,value:t`\epsilon<0.1`}]}];
+  const target=block({id:'target-block',source,chinese:'使用 [[LOCK_a1]] 进行 [[LOCK_a2]]语义恢复[[LOCK_a3]] 和 [[LOCK_a4]]有界误差[[LOCK_a5]][[LOCK_a6]][[LOCK_a7]]，随后 [[LOCK_a8]]证据[[LOCK_a9]]。',editable:true,translationReady:true,atoms,status:'synced',inlineMacroProjections:targetProjections,macroPreviews:previews});
+  await send(page,state(4,[target],active,[]));await page.locator('#close-macro-compatibility').click();
+  await page.waitForFunction(()=>document.querySelector('[data-occurrence-id=m1] .math[data-math-rendered=true] svg'));
+  assert.match(await preview.textContent(),/使用 Example system 进行 语义恢复/);assert.match(await preview.textContent(),/有界误差/);
+  assert.equal(await page.locator('.macro-view[data-occurrence-id=t1]').count(),0);assert.equal(await page.locator('.macro-view[data-occurrence-id=m1]').count(),0);
+  assert.equal(await page.locator('.inline-macro[data-occurrence-id=t1] .macro-inline-text[data-format=italic]').textContent(),'语义恢复');
+  await page.locator('.inline-macro[data-occurrence-id=t1]').hover();await page.locator('[data-macro-target=target-term-1]').click();
+  assert.equal(await page.locator('#macro-target-value').inputValue(),'语义恢复');await page.locator('#close-macro-compatibility').click();
+  await page.locator('#open-macro-compatibility').click();await page.locator('[data-candidate-id=term]').click();await page.locator('#macro-rule-disable').click();
+  assert.equal((await getSent(page,'macroCompatibilityAction')).at(-1).action,'disable');await send(page,{type:'macroCompatibilityResult',action:'disable',ok:true,documentUri:doc,direction:'en-to-zh',candidateId:'term'});
+  const disabled={...active[1],rule:{...active[1].rule,enabled:false,state:'disabled'}};
+  await send(page,state(5,[{...target,inlineMacroProjections:targetProjections.map(p=>p.id==='t1'?{...p,mode:'automatic'}:p),macroPreviews:previews.filter(p=>p.id!=='t1')}],[active[0],disabled,active[2],opaque],[]));
+  await page.locator('#close-macro-compatibility').click();assert.equal(await page.locator('[data-macro-target=target-term-1]').count(),0);
+  assert.equal((await getSent(page,'macroCompatibilityAction')).filter(m=>['translatePreview','editPreview','applyEdit'].includes(m.action)).length,0);
+  assert.deepEqual(outside,[]);assert.equal(await page.locator('#blocks [data-mml-node=merror],[data-mjx-error]').count(),0);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('browser: known structural blocks cannot become reading prose through stale inline macro projections',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1000,height:900}});await boot(page);await page.addStyleTag({path:path.join(root,'media/studio.css')});
+  const t=String.raw;
+  const projected=(id,raw,other={})=>block({id,source:raw,chinese:raw,editable:false,atoms:[],kind:'readonly',status:'readonly',translationReady:false,inlineMacroProjections:[{id:id+'-occ',candidateId:'candidate',name:'sample',fingerprint:'proof',source:raw,sourceStart:0,sourceEnd:raw.length,sourceSegments:[{kind:'text',text:'STALE PROJECTION'}],mode:'automatic'}],macroPreviews:[{id:id+'-occ',candidateId:'candidate',name:'sample',fingerprint:'proof',source:raw,kind:'text',text:'STALE PROJECTION',coversBlock:true}],...other});
+  const hidden=[
+   projected('preamble',t`\documentclass{article}\usepackage{amsmath}`,{presentation:{role:'structure',hidden:true}}),
+   projected('preamble-legacy',t`\hypersetup{colorlinks=true}`),
+   projected('command',t`\setlength{\tabcolsep}{3pt}`,{kind:'paragraph',presentation:{role:'structure',hidden:true}}),
+   projected('metadata',t`\email{example@invalid.test}`,{presentation:{role:'author',hidden:true}}),
+   projected('blank',t`\title{}`,{presentation:{role:'title',hidden:true}}),
+  ];
+  const visible=[
+   projected('body',t`\readablemacro{Sample}`,{kind:'readonly',presentation:{role:'localPreview'}}),
+   block({id:'author',kind:'author',source:t`\author{Sample Author}`,chinese:'Sample Author',editable:false,atoms:[],status:'readonly',presentation:{role:'author',text:'Sample Author'}}),
+   block({id:'title',kind:'title',source:'Sample title',chinese:'Sample title',atoms:[],status:'synced',presentation:{role:'title'}}),
+   projected('conflict',t`\setlength{\x}{2pt}`,{kind:'structure',presentation:{role:'structure',hidden:true},status:'conflict',reason:'Retained draft conflict',draft:'Retained draft'}),
+  ];
+  await send(page,snap(hidden[0],1,{blocks:[...hidden,...visible]}));
+  const loc=id=>page.locator('[data-block-id="'+id+'"]');
+  for(const layout of ['zh','side','stack']){
+   await page.locator('#reading-layout').selectOption(layout);
+   for(const b of hidden){assert.equal(await loc(b.id).isVisible(),false,b.id);assert.equal(await loc(b.id).evaluate(e=>e.getBoundingClientRect().height),0,b.id);assert.equal(await loc(b.id).locator('.inline-macro,.macro-view,.macro-source-fallback').count(),0,b.id);}
+   for(const b of visible)assert.equal(await loc(b.id).isVisible(),true,b.id);
+   assert.equal(await loc('body').locator('.inline-macro').count()>=1,true);
+   assert.match(await loc('conflict').locator('.block-reason').textContent(),/Retained draft conflict/);
+  }
+  await page.locator('#show-diagnostics').check();
+  for(const b of hidden.filter(b=>b.id!=='blank')){assert.equal(await loc(b.id).isVisible(),true,b.id);assert.match(await loc(b.id).locator('.zh-text').textContent(),/\\/);assert.equal(await loc(b.id).locator('.fallback-label,.inline-macro,.macro-view').count(),0);}
+  await page.locator('#show-diagnostics').uncheck();await page.locator('#show-source').check();
+  for(const b of hidden.filter(b=>b.id!=='blank'))assert.equal(await loc(b.id).locator('.source-text').isVisible(),true,b.id);
+  await page.locator('#show-source').uncheck();for(const b of hidden)assert.equal(await loc(b.id).isVisible(),false,b.id);
+  assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+ }finally{await browser.close();}
+});
+
+test('browser: protected visual macro argument is raw-local only and legacy translation draft stays copyable',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();await boot(page);
+  const doc='file:///test/main.tex',fp='a'.repeat(64),c={id:'candidate',name:'captionTerm',fingerprint:fp,defined:true,ambiguous:false,requiredArgs:1,occurrenceCount:1,rule:{category:'text',requiredArgs:1,textArgs:[1],state:'active',enabled:true}};
+  const source=String.raw`\captionTerm{Example}`,p={id:'occurrence',candidateId:c.id,fingerprint:fp,name:c.name,source,kind:'text',text:'Example',coversBlock:true,canTranslate:false};
+  const t={id:'target',kind:'text',argument:1,value:'Example',localOnly:true,draft:{mode:'chinese',value:'Retained old translation'},proposal:{id:'old',before:'Example',after:'Other'}};
+  const state=(v,target)=>snap(block({id:'macro',kind:'readonly',source,chinese:source,atoms:[],editable:false,status:'readonly',macroPreviews:[{...p,targets:[target]}]}),v,{direction:'en-to-zh',sessionEpoch:94,documentHash:'h',macroCompatibility:{documentUri:doc,direction:'en-to-zh',documentHash:'h',sessionEpoch:94,revision:7,candidates:[c],count:1}});
+  await send(page,state(1,t));await page.locator('[data-macro-target=target]').click();
+  const mode=page.locator('#macro-target-mode'),value=page.locator('#macro-target-value');
+  assert.deepEqual(await mode.locator('option').evaluateAll(opts=>opts.map(o=>o.value)),['raw']);
+  assert.equal(await value.inputValue(),'Example');assert.equal(await page.locator('#macro-target-apply,#macro-target-correction,#macro-target-discard-correction').count(),0);
+  assert.equal(await page.locator('textarea[aria-label="保留的旧译文草稿"]').inputValue(),'Retained old translation');
+  await value.fill('New local value');await page.locator('#macro-target-preview').click();
+  assert.deepEqual((await getSent(page,'macroCompatibilityAction')).map(m=>[m.action,m.mode,m.value]),[['editPreview','raw','New local value']]);
+ }finally{await browser.close();}
+});
+
+test('browser: smart compatibility is explicit opt-in with context-bound consent and local literal verb display',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();await boot(page);
+  const raw=String.raw`\verb|\ve|`,raw2=String.raw`\verb*+\dot+`;
+  const b=block({source:'Literal '+raw+' then '+raw2,chinese:'Literal [[LOCK_a1]] then [[LOCK_a2]]',atoms:[{id:'a1',kind:'structure',text:raw},{id:'a2',kind:'structure',text:raw2}],translationReady:true});
+  const state=(v,smart)=>snap(b,v,{documentHash:'h',sessionEpoch:3,direction:'en-to-zh',smartCompatibility:{available:true,enabled:false,phase:'off',pending:0,accepted:0,unknown:2,service:'Mock',consentToken:'token',...smart}});
+  await send(page,state(1,{}));assert.deepEqual(await page.locator('.literal-verb').allTextContents(),[String.raw`\ve`,String.raw`\dot`]);
+  assert.equal((await getSent(page,'smartCompatibilityAction')).length,0);await page.locator('#smart-compatibility-toggle').click();
+  assert.equal((await getSent(page,'smartCompatibilityAction')).length,0);await page.locator('#smart-enable').click();
+  assert.deepEqual((await getSent(page,'smartCompatibilityAction')).at(-1),{type:'smartCompatibilityAction',action:'enable',documentUri:'file:///test/main.tex',documentHash:'h',sessionEpoch:3,consentToken:'token',confirmed:true});
+  await send(page,state(2,{enabled:true,phase:'running',pending:2}));await page.locator('#smart-pause').click();
+  assert.equal((await getSent(page,'smartCompatibilityAction')).at(-1).action,'pause');
+  await send(page,state(3,{enabled:true,phase:'paused',pending:1,accepted:1}));await page.locator('#smart-resume').click();
+  assert.equal((await getSent(page,'smartCompatibilityAction')).at(-1).action,'resume');
+  await send(page,state(4,{enabled:true,phase:'idle',accepted:1}));await page.locator('#smart-undo').click();
+  assert.equal((await getSent(page,'smartCompatibilityAction')).at(-1).action,'undo');
+  await send(page,state(5,{consentToken:'new',available:false}));assert.equal(await page.locator('#smart-compatibility-dialog').isVisible(),false);
+  await page.locator('#smart-compatibility-toggle').click();assert.equal(await page.locator('#smart-enable').isEnabled(),false);
+ }finally{await browser.close();}
+});
+
+test('browser: native typography, inert links, declarative figure and table styles remain local in all layouts and directions',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1000,height:900}});page.setDefaultTimeout(5000);
+  await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});
+  await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const t=String.raw;
+  const atoms=[{id:'a1',kind:'structure',text:t`\LaTeX{}`},{id:'a2',kind:'structure',text:t`\url{https://example.invalid/demo}`},{id:'a3',kind:'structure',text:t`\href{javascript:alert(1)}{Friendly link}`}];
+  const paragraph=block({id:'native',source:'Use '+atoms.map(a=>a.text).join(' ')+' for samples.',chinese:'Use [[LOCK_a1]] [[LOCK_a2]] [[LOCK_a3]].',atoms,translationReady:true});
+  const figure=block({id:'fig',kind:'figure',source:'figure',editable:false,atoms:[],status:'readonly',figures:[],figureEmbedded:[{kind:'box',text:t`A boxed value $\cancelto{0}{x}$`},{kind:'diagram',nodes:[{id:'one',label:'Input'},{id:'two',label:'Output'}],edges:[{from:'one',to:'two'},{from:'javascript:bad',to:'two'}]}]});
+  const titleSource=t`\title{Paper \customName{}}`,titleMacro=t`\customName{}`;
+  const projectedTitle=block({id:'projected-title',kind:'title',source:titleSource,chinese:'',atoms:[],editable:true,status:'idle',translationReady:false,presentation:{role:'title'},inlineMacroProjections:[{id:'title-occ',candidateId:'custom',name:'customName',fingerprint:'fp',source:titleMacro,sourceStart:titleSource.indexOf(titleMacro),sourceEnd:titleSource.indexOf(titleMacro)+titleMacro.length,mode:'automatic',sourceSegments:[{kind:'text',text:'Sample'}]}]});
+  const codeText=t`\notAMacro{literal} $x$ <img src=x> % retained`;
+  const codeBlock=block({id:'literal-block',kind:'readonly',source:'Literal code',chinese:'',atoms:[],editable:false,status:'readonly',presentation:{role:'localPreview',literalCode:true,text:codeText}});
+  const boxTitle=block({id:"box-title",kind:"readonly",source:String.raw`\begin{samplebox}[Example title]`,chinese:"",atoms:[],editable:false,status:"readonly",presentation:{role:"localPreview",localTitle:true,text:"Example title"}});
+  const table=block({id:'tab',kind:'table',source:'table',editable:false,atoms:[],status:'readonly',tables:[{id:'T',style:'booktabs',columns:[{align:'center'},{align:'left'}],rows:[{background:'#ffccee',cells:[{id:'C1',tex:t`$y=2$`,displayTex:t`$y=2$`,editable:false},{id:'C2',tex:'Cell text',editable:false,background:'#0000ff'}]},{cells:[{id:'C3',tex:'Inert',background:'url(https://example.invalid/property)',editable:false}]}]}]});
+  for(const [v,direction] of [[1,'en-to-zh'],[2,'zh-to-en']]){
+   const p={...paragraph,id:'native'+v,direction};
+   await send(page,snap(p,v,{direction,sessionEpoch:v,blocks:[p,{...projectedTitle,direction},{...boxTitle,direction},{...codeBlock,direction},{...figure,direction},{...table,direction}]}));
+   for(const layout of ['zh','side','stack']){
+    await page.locator('#reading-layout').selectOption(layout);
+    const mirror=page.locator('[data-block-id="native'+v+'"] .zh-text');
+    assert.equal(await page.locator('[data-block-id=box-title] .zh-text .local-environment-title').textContent(),'Example title');
+    assert.equal(await page.locator('[data-block-id=box-title] .fallback-label').count(),0);
+    assert.match(await page.locator('[data-block-id=projected-title] .zh-text').textContent(),/Paper Sample/);assert.doesNotMatch(await page.locator('[data-block-id=projected-title] .zh-text').textContent(),/\\title/);
+    assert.equal(await page.locator('[data-block-id=literal-block] .zh-text .literal-code-block').textContent(),codeText);assert.equal(await page.locator('[data-block-id=literal-block] img,[data-block-id=literal-block] svg').count(),0);
+    assert.equal(await mirror.locator('.native-text-logo').textContent(),'LaTeX');
+    assert.equal(await mirror.locator('.native-text-url').textContent(),'https://example.invalid/demo');
+    assert.equal(await mirror.locator('.native-text-label').textContent(),'Friendly link');
+    assert.equal(await mirror.locator('a').count(),0);
+    if(layout!=='zh'){const pane=page.locator('[data-block-id="native'+v+'"] .source-reading');assert.equal(await pane.locator('.native-text-logo').textContent(),'LaTeX');assert.equal(await pane.locator('.native-text-label').textContent(),'Friendly link');assert.equal(await pane.locator('a').count(),0);}
+    assert.equal(await page.locator('.figure-embedded-box').count(),1);assert.equal(await page.locator('.figure-diagram-node').count(),2);assert.equal(await page.locator('.figure-diagram-edge').textContent(),'Input → Output');
+    assert.equal(await page.locator('.paper-cell').nth(0).evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 204, 238)');
+    assert.equal(await page.locator('.paper-cell').nth(1).evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(0, 0, 255)');
+    assert.equal(await page.locator('.paper-cell').nth(2).evaluate(e=>e.style.backgroundColor),'');
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('.visual-content .math[data-math-rendered=true]')).filter(e=>e.querySelector('svg')).length===2);
+    assert.equal(await page.locator('[data-mml-node=merror],[data-mjx-error]').count(),0);
+   }
+  }
+  assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('browser: actual projected title and native symbols override only undeclared exact builtins; typed references resolve inertly',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();await boot(page);
+  const t=String.raw,fp='f'.repeat(64),doc='file:///test/main.tex';
+  const raw=t`\LaTeX{}`,symbol=t`\textbackslash`,ref=t`\refz{eq:sample}`;
+  const titleSource=t`\title{Notebook and \LaTeX{} compatibility}`,bodySource='CASED. Reference '+ref+'; symbol '+symbol+'.';
+  const candidate=(id,name,defined=false)=>({id,name,fingerprint:fp,defined,ambiguous:false,requiredArgs:0,occurrenceCount:1});
+  const projection=(id,name,source,full,kind='unsupported',segments=[{kind:'unsupported',text:source}])=>({id:id+'-occurrence',candidateId:id,name,fingerprint:fp,mode:kind,source,sourceStart:full.indexOf(source),sourceEnd:full.indexOf(source)+source.length,sourceSegments:segments});
+  const title=block({id:'title',kind:'title',source:titleSource,chinese:'',translationReady:false,atoms:[],status:'idle',presentation:{role:'title'},inlineMacroProjections:[projection('latex','LaTeX',String.raw`\LaTeX`,titleSource)]});
+  const body=block({id:'body',kind:'paragraph',source:bodySource,chinese:'',translationReady:false,atoms:[],status:'idle',inlineMacroProjections:[projection('ref','refz',ref,bodySource,'automatic',[{kind:'literal',text:'Equation '},{kind:'reference',text:t`\ref{eq:sample}`}]),projection('symbol','textbackslash',symbol,bodySource)]});
+  const state=(v,latexDefined=false)=>snap(title,v,{blocks:[title,body],references:{labels:{'eq:sample':'7'}},macroCompatibility:{documentUri:doc,documentHash:'hash',sessionEpoch:1,revision:v,candidates:[candidate('latex','LaTeX',latexDefined),candidate('ref','refz',true),candidate('symbol','textbackslash')],count:3}});
+  await send(page,state(1));assert.equal(await page.locator('[data-block-id=title] .native-text-logo').textContent(),'LaTeX');
+  assert.doesNotMatch(await page.locator('[data-block-id=title] .zh-text').textContent(),/\\title|\\LaTeX|LaTeX\{\}/);
+  assert.equal(await page.locator('[data-block-id=body] .native-text-symbol').textContent(),'\\');
+  assert.equal(await page.locator('[data-block-id=body] .reference-marker').textContent(),'7');
+  assert.equal(await page.locator('#blocks a').count(),0);
+  await send(page,state(2,true));assert.equal(await page.locator('[data-block-id=title] .native-text-logo').count(),0);assert.match(await page.locator('[data-block-id=title] .zh-text').textContent(),/\\LaTeX\{\}/);
+ }finally{await browser.close();}
+});
+
+test('browser: math-only source projections survive explicit cache-only direction switches without a model request',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const t=String.raw,raw=[t`$\fieldx$`,t`$\aliasz{x}$`,t`$\seqz{a}$`],rendered=[t`$\mathbb{R}$`,t`$\mathbf{x}$`,t`$(a_n)_{n\geq1}$`],source='CASEA. Fields '+raw.join(', ')+'.';
+  const b=block({id:'math-only',source,chinese:'',atoms:[],editable:true,translationReady:false,status:'idle',sourceMathProjections:raw.map((r,i)=>({source:r,sourceStart:source.indexOf(r),sourceEnd:source.indexOf(r)+r.length,displayText:rendered[i]})),inlineMacroProjections:[]});
+  for(const [epoch,direction] of [[1,'en-to-zh'],[2,'zh-to-en']]){
+   const p={...b,id:'math-only-'+epoch,direction};await send(page,snap(p,1,{direction,sessionEpoch:epoch,documentHash:'hash',directionCacheOnly:true}));
+   for(const mode of ['zh','side','stack']){
+    await page.locator('#reading-layout').selectOption(mode);
+    const target=page.locator('.zh-text');
+    assert.match(await target.textContent(),/CASEA/);
+    assert.equal(await target.locator('.local-source-note').textContent(),'本地预览 · 未译');assert.match(await target.locator('.local-source-note').getAttribute('title'),/非整段译文/);
+    await page.waitForFunction(()=>Array.from(document.querySelectorAll('.zh-text .math[data-math-rendered=true] svg')).length===3);
+    assert.equal(await target.locator('[data-mml-node=merror],[data-mjx-error]').count(),0);
+    assert.equal(await target.locator('.math[data-math-rendered=true]').count(),3);
+   }
+  }
+  assert.equal((await getSent(page,'refresh')).length,0);assert.equal((await getSent(page,'edit')).length,0);assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('browser: source-proven empty native logo terminator atoms are invisible without changing canonical lock serialization',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();await boot(page);
+  const t=String.raw;
+  const innerAtoms=[{id:'a1',kind:'command',text:t`\LaTeX`,start:10,end:16},{id:'a2',kind:'group',text:'{}',nativeTerminator:'LaTeX',start:16,end:18},{id:'a3',kind:'command',text:t`\TeX`},{id:'a4',kind:'group',text:'{kept}'},{id:'a5',kind:'group',text:'{}'}];
+  const inner='Example [[LOCK_a1]][[LOCK_a2]] / [[LOCK_a3]][[LOCK_a4]] literal [[LOCK_a5]]';
+  const title=block({id:'title-native',kind:'title',source:t`\title{Example \LaTeX{} / \TeX{kept} literal {}}`,chinese:'[[LOCK_start]]'+inner+'[[LOCK_end]]',atoms:[{id:'start',kind:'structure',text:t`\title{`},...innerAtoms,{id:'end',kind:'structure',text:'}'}],translationReady:true});
+  const body=block({id:'body-native',source:t`Example \LaTeX{} / \TeX{kept} literal {}`,chinese:inner,atoms:innerAtoms,translationReady:true});
+  await send(page,snap(title,1,{blocks:[title,body]}));
+  for(const id of ['title-native','body-native']){
+   const preview=page.locator('[data-block-id="'+id+'"] .zh-text');assert.match(await preview.textContent(),/LaTeX \/ TeX\{kept\} literal \{\}/);assert.doesNotMatch(await preview.textContent(),/LaTeX\{\}/);
+  }
+  await page.locator('[data-block-id=body-native] .zh-text').dblclick();
+  const hidden=page.locator('[data-block-id=body-native] [data-lock-token="[[LOCK_a2]]"]');
+  assert.equal(await hidden.count(),1);assert.equal(await hidden.getAttribute('aria-hidden'),'true');assert.equal(await hidden.textContent(),'');
+  assert.equal(await page.locator('[data-block-id=body-native] [data-lock-token="[[LOCK_a5]]"]').textContent(),'{}');
+  assert.equal((await getSent(page,'edit')).length,0);
+ }finally{await browser.close();}
+});
+
+test('browser: translated prose and exact protected macro island stay readable and locked through both directions, layouts and draft editing',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:45000},async()=>{
+ const http=require('node:http');let origin='';const outside=[];
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html;charset=utf-8');return res.end(html(origin));}
+  const rel=decodeURIComponent(req.url.split('?')[0]).replace(/^\//,'');const dest=path.resolve(root,rel);
+  if(!rel.startsWith('media/')||!dest.startsWith(root+path.sep)||!fs.existsSync(dest)||!fs.statSync(dest).isFile()){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',dest.endsWith('.js')?'text/javascript':dest.endsWith('.css')?'text/css':'application/octet-stream');fs.createReadStream(dest).pipe(res);
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));origin='http://127.0.0.1:'+server.address().port;
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1000,height:900}});page.setDefaultTimeout(5000);
+  await page.addInitScript(()=>{window.sent=[];window.webviewState={};window.acquireVsCodeApi=()=>({postMessage:m=>window.sent.push(m),getState:()=>window.webviewState,setState:s=>window.webviewState=s});});await page.route('**/*',r=>{if(r.request().url().startsWith(origin))return r.continue();outside.push(r.request().url());return r.abort();});await page.goto(origin);
+  const t=String.raw,raw=t`\opaqueformat{locked phrase}{$\alpha$}`,source='Translated surroundings '+raw+' and editable ending.';
+  const fp='a'.repeat(64),atom={id:'a1',kind:'command',text:raw,start:30,end:30+raw.length};
+  const segments=[{kind:'text',format:'italic',text:'locked phrase'},{kind:'literal',text:' ('},{kind:'math',text:t`\alpha`},{kind:'literal',text:')'}];
+  const p={id:'island-occ',candidateId:'c',fingerprint:fp,name:'opaqueformat',source:raw,start:30,end:30+raw.length,sourceStart:source.indexOf(raw),sourceEnd:source.indexOf(raw)+raw.length,mode:'automatic',sourceSegments:segments,targetSegments:segments,atomIds:['a1'],lockIds:[],mirrorParts:[]};
+  const candidate={id:'c',name:'opaqueformat',fingerprint:fp,defined:true,ambiguous:false,requiredArgs:2,occurrenceCount:1};
+  const state=(epoch,direction,extra={})=>{const mirror=direction==='en-to-zh'?'译文前缀 [[LOCK_a1]] 可编辑结尾。':'Target beginning [[LOCK_a1]] editable ending.';const b=block({id:'island-'+epoch,source,chinese:mirror,atoms:[atom],editable:true,status:'synced',translationReady:true,direction,inlineMacroProjections:[p],macroPreviews:[{...p,kind:'text',text:'locked phrase'}],...extra});return snap(b,1,{direction,sessionEpoch:epoch,documentHash:'hash',macroCompatibility:{documentUri:'file:///test/main.tex',direction,sessionEpoch:epoch,documentHash:'hash',revision:epoch,count:1,candidates:[candidate]}});};
+  for(const [epoch,direction] of [[1,'en-to-zh'],[2,'zh-to-en']]){
+   await send(page,state(epoch,direction));
+   for(const mode of ['zh','side','stack']){
+    await page.locator('#reading-layout').selectOption(mode);const visible=page.locator('.zh-text');
+    assert.match(await visible.textContent(),direction==='en-to-zh'?/译文前缀/:/Target beginning/);
+    assert.equal(await visible.locator('[data-protected-island=true]').count(),1);assert.equal(await visible.locator('.macro-inline-text[data-format=italic]').textContent(),'locked phrase');assert.equal(await visible.locator('.island-source-note').count(),1);
+    assert.doesNotMatch(await visible.textContent(),/\\opaqueformat/);assert.equal(await visible.locator('.macro-view').count(),0);
+    await page.waitForFunction(()=>!!document.querySelector('.zh-text .inline-macro .math[data-math-rendered=true] svg'));
+    assert.equal(await visible.locator('[data-mml-node=merror],[data-mjx-error]').count(),0);
+   }
+  }
+  await page.locator('#reading-layout').selectOption('zh');await page.locator('.zh-text').dblclick();
+  const rich=page.locator('.rich-editor'),lock=rich.locator('[data-lock-token="[[LOCK_a1]]"]');
+  assert.equal(await lock.getAttribute('contenteditable'),'false');assert.equal(await lock.locator('.macro-inline-text[data-format=italic]').textContent(),'locked phrase');assert.equal(await lock.locator('[data-protected-island=true]').count(),1);assert.equal(await lock.locator('[data-macro-target]').count(),0);
+  await page.waitForFunction(()=>!!document.querySelector('.rich-editor .inline-macro .math[data-math-rendered=true] svg'));
+  assert.equal((await getSent(page,'edit')).length,0);
+  await rich.evaluate(el=>{el.firstChild.data='Changed target prose ';el.dispatchEvent(new InputEvent('input',{bubbles:true}));});
+  const saved=(await getSent(page,'draft')).at(-1);assert.ok(saved.text.includes('[[LOCK_a1]]'));assert.equal((saved.text.match(/\[\[LOCK_a1\]\]/g)||[]).length,1);assert.ok(saved.text.startsWith('Changed target prose'));
+  assert.equal((await getSent(page,'edit')).length,0);
+  assert.deepEqual(outside,[]);
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+test('browser: optional defaults and separators in canonical macro gap projections keep explicit translated slots and exact locks',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage();await boot(page);
+  const t=String.raw,source=t`CASEC. \starz{Ordinary phrase}. \starz*{Bold phrase}. \optz{Bare note}. \optz[New note]{Other note}[Final note]. \parz(Parenthetical note){Main note}.`;
+  const fp='f'.repeat(64),specs=[
+   {id:'ordinary',raw:t`\starz{Ordinary phrase}`,parts:['\\starz{','}'],gaps:['Ordinary phrase'],formats:['italic'],prefix:[],infix:[],suffix:[]},
+   {id:'bold',raw:t`\starz*{Bold phrase}`,parts:['\\starz*{','}'],gaps:['Bold phrase'],formats:['bold'],prefix:[],infix:[],suffix:[]},
+   {id:'default',raw:t`\optz{Bare note}`,parts:['\\optz{','}'],gaps:['Bare note'],formats:['normal'],prefix:[{kind:'text',text:'Default note',format:'bold'},{kind:'literal',text:': '}],infix:[],suffix:[]},
+   {id:'optional',raw:t`\optz[New note]{Other note}[Final note]`,parts:['\\optz[',']{','}[',']'],gaps:['New note','Other note','Final note'],formats:['bold','normal','normal'],prefix:[],infix:[': ',' ('],suffix:[{kind:'literal',text:')'}]},
+   {id:'delimited',raw:t`\parz(Parenthetical note){Main note}`,parts:['\\parz(','){','}'],gaps:['Parenthetical note','Main note'],formats:['italic','normal'],prefix:[],infix:[': '],suffix:[]},
+  ];
+  const atoms=[],projections=[],translate=['普通短语','粗体短语','默认正文','新注释','其他注释','末尾注释','括号注释','主体注释'];
+  const chunks=[];let slot=0,index=0;
+  for(const spec of specs){const ids=spec.parts.map(raw=>{const id='a'+(++index);atoms.push({id,kind:'structure',text:raw});return id;});
+   const parts=[...spec.prefix],chunk=[];for(let i=0;i<spec.gaps.length;i++){if(i)parts.push({kind:'literal',text:spec.infix[i-1]});parts.push({kind:'gap',beforeAtomId:ids[i],afterAtomId:ids[i+1],argument:i+1,format:spec.formats[i]});chunk.push('[[LOCK_'+ids[i]+']]');chunk.push(translate[slot++]);}chunk.push('[[LOCK_'+ids.at(-1)+']]');parts.push(...spec.suffix);chunks.push(chunk.join(''));
+   projections.push({id:spec.id,candidateId:spec.id,fingerprint:fp,name:spec.id,source:spec.raw,sourceStart:source.indexOf(spec.raw),sourceEnd:source.indexOf(spec.raw)+spec.raw.length,mode:'automatic',sourceSegments:[{kind:'text',text:spec.gaps.join(' ')}],targetSegments:[{kind:'text',text:spec.gaps.join(' ')}],lockIds:ids,atomIds:[],mirrorParts:parts});
+  }
+  const mirror='译文 CASEC. '+chunks.join('. ')+'.',b=block({id:'special-args',source,chinese:mirror,atoms,translationReady:true,editable:true,status:'synced',inlineMacroProjections:projections});
+  await send(page,snap(b,1,{direction:'en-to-zh',sessionEpoch:1,documentHash:'h'}));
+  const visible=page.locator('.zh-text');
+  assert.equal(await visible.textContent(),'译文 CASEC. 普通短语. 粗体短语. Default note: 默认正文. 新注释: 其他注释 (末尾注释). 括号注释: 主体注释.');
+  assert.equal(await visible.locator('[data-occurrence-id=default] [data-format=bold]').textContent(),'Default note');
+  assert.equal(await visible.locator('[data-occurrence-id=optional] [data-format=bold]').textContent(),'新注释');
+  assert.equal(await visible.locator('[data-occurrence-id=delimited] [data-format=italic]').textContent(),'括号注释');
+  assert.equal(await visible.locator('.macro-view').count(),0);
+  await visible.dblclick();const rich=page.locator('.rich-editor');
+  assert.equal(await rich.locator('[data-lock-token]').count(),atoms.length);
+  assert.equal(await rich.locator('[data-lock-token][contenteditable=false]').count(),atoms.length);
+  await rich.evaluate(el=>{el.firstChild.data='修改译文 CASEC. ';el.dispatchEvent(new InputEvent('input',{bubbles:true}));});
+  const draft=(await getSent(page,'draft')).at(-1);assert.deepEqual(draft.text.match(/\[\[LOCK_[^\]]+\]\]/g),mirror.match(/\[\[LOCK_[^\]]+\]\]/g));assert.equal((await getSent(page,'edit')).length,0);
+ }finally{await browser.close();}
+});
+
+test('browser: verified bilingual journal metadata groups authors and shows each actual language once with diagnostic anchors',{skip:!available?'Playwright + Chromium/Edge required':false,timeout:30000},async()=>{
+ const browser=await playwright.chromium.launch({executablePath:edge,headless:true,args:['--no-sandbox']});
+ try{
+  const page=await browser.newPage({viewport:{width:1000,height:900}});await boot(page);await page.addStyleTag({path:path.join(root,'media/studio.css')});
+  const t=String.raw;
+  const mk=(id,kind,source,role,metadata,hidden=false,extra={})=>block({id,kind,source,chinese:source,atoms:[],editable:false,status:'readonly',translationReady:false,presentation:{role,metadata,hidden},...extra});
+  const title={family:'title',group:'title-pair',zh:'中文题目',en:'English Title',paired:true,sourceLanguage:'zh'};
+  const authors1={family:'authors',group:'authors-group',zh:'甲作者',en:'Author A',paired:true},authors2={family:'authors',group:'authors-group',zh:'乙作者',en:'Author B',paired:true};
+  const abstract={family:'abstract',group:'abstract-pair',zh:'中文摘要正文',en:'English abstract body',paired:true};
+  const keywords={family:'keywords',group:'keywords-pair',zh:'测试；样本',en:'Test; Sample',paired:true};
+  const rows=[
+   mk('title-zh','title',t`\cntitle{中文题目}`,'title',title),
+   mk('title-en','readonly',t`\entitle{English Title}`,'structure',{...title,sourceLanguage:'en',continuation:true},true,{inlineMacroProjections:[{id:'stale',candidateId:'x',fingerprint:'f',source:t`\entitle{English Title}`,sourceStart:0,sourceEnd:22,mode:'unsupported',sourceSegments:[{kind:'unsupported',text:'STALE'}]}]}),
+   mk('author1','author',t`\cnauthor{甲作者}{Author A}{}`,'author',authors1),
+   mk('author2','author',t`\cnauthor{乙作者}{Author B}{}`,'author',authors2),
+   mk('aff','affiliation',t`\affiliation{Shared Institute}`,'affiliation',{family:'affiliations',group:'affiliations-group',shared:'Shared Institute',paired:false}),
+   mk('abstract-zh','paragraph',t`\cnabstract{中文摘要正文}`,'abstract',abstract),
+   mk('abstract-en','readonly',t`\enabstract{English abstract body}`,'structure',{...abstract,continuation:true},true),
+   mk('keywords','paragraph',t`\cnkeywords{测试；样本}`,'keywords',keywords),
+   mk('mark','structure',t`\AuthorMark{hidden}`,'structure',null,true),
+   block({id:'body',source:'Body source',chinese:'正文译文',atoms:[],translationReady:true}),
+  ];
+  const loc=id=>page.locator('[data-block-id="'+id+'"]');
+  for(const [epoch,direction] of [[1,'en-to-zh'],[2,'zh-to-en']]){
+   await send(page,snap(rows[0],1,{direction,sessionEpoch:epoch,documentHash:'h',blocks:rows.map(b=>({...b,direction}))}));
+   for(const mode of ['zh','side','stack']){
+    await page.locator('#reading-layout').selectOption(mode);
+    assert.equal(await loc('title-zh').locator('.zh-text').textContent(),direction==='en-to-zh'?'中文题目':'English Title');
+    assert.equal(await loc('author1').locator('.zh-text').textContent(),direction==='en-to-zh'?'甲作者 · 乙作者':'Author A · Author B');
+    assert.equal(await loc('abstract-zh').locator('.zh-text').textContent(),direction==='en-to-zh'?'中文摘要正文':'English abstract body');
+    assert.equal(await loc('keywords').locator('.zh-text').textContent(),direction==='en-to-zh'?'测试；样本':'Test; Sample');
+    for(const id of ['title-en','author2','abstract-en','mark']){assert.equal(await loc(id).isVisible(),false,id);assert.equal(await loc(id).evaluate(e=>e.getBoundingClientRect().height),0,id);}
+    assert.equal(await loc('aff').locator('.zh-text').textContent(),'Shared Institute');assert.equal(await loc('aff').locator('.source-reading').isVisible(),false);
+    if(mode!=='zh'){assert.equal(await loc('title-zh').locator('.source-reading').textContent(),direction==='en-to-zh'?'English Title':'中文题目');assert.equal(await loc('author1').locator('.source-reading').textContent(),direction==='en-to-zh'?'Author A · Author B':'甲作者 · 乙作者');await loc('title-zh').locator('.source-reading .semantic-metadata-part').dblclick();assert.equal((await getSent(page,'reveal')).at(-1).blockId,direction==='en-to-zh'?'title-en':'title-zh');}
+    assert.equal(await loc('title-zh').locator('.fallback-label,.macro-view').count(),0);
+   }
+   await page.locator('#show-source').check();for(const id of ['title-en','author2','abstract-en','mark'])assert.equal(await loc(id).locator('.source-text').isVisible(),true,id);for(const id of ['title-en','author2','abstract-en'])assert.equal(await loc(id).locator('.bilingual-row').isVisible(),false,id);
+   assert.match(await loc('title-en').locator('.source-text').textContent(),/\\entitle/);await page.locator('#show-source').uncheck();
+   assert.equal(await loc('title-en').isVisible(),false);
+  }
+  // A hidden counterpart with independently retained conflict must not disappear.
+  const changed=rows.map(b=>b.id==='title-en'?{...b,unverifiedDraft:true,status:'conflict',reason:'Retained conflict',draft:'Retained text'}:b);
+  await send(page,snap(changed[0],2,{direction:'zh-to-en',sessionEpoch:2,documentHash:'h',blocks:changed.map(b=>({...b,direction:'zh-to-en'}))}));
+  assert.equal(await loc('title-en').isVisible(),true);assert.equal(await loc('title-en').locator('.retained-rich').isVisible(),true);
+  assert.equal((await getSent(page,'edit')).length,0);assert.equal((await getSent(page,'macroCompatibilityAction')).length,0);
+ }finally{await browser.close();}
 });
